@@ -8,7 +8,7 @@
 //	telmigrate catchup FROM TO   AFTER cutover: append rows Tiger received in [FROM,TO) (RFC3339) that RDS lacks
 //	telmigrate indexes           build the forward-geocoding trigram indexes CONCURRENTLY on DST_DSN (safe on a live DB)
 //	telmigrate routecache        create the routing cache's table + indexes only (safe on a live DB)
-//	telmigrate coverindex        build idx_tel_imei_cover on every telemetry partition CONCURRENTLY, then vacuum each (safe on a live DB, re-runnable)
+//	telmigrate coverindex        build idx_tel_imei_history on every telemetry partition CONCURRENTLY, then vacuum each (safe on a live DB, re-runnable)
 //
 // Streaming COPY, one table at a time, and the two hypertables one DAY at a
 // time. A day is ~1.7 M rows; streaming keeps memory flat regardless, and
@@ -195,11 +195,18 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON route_cache TO telemetry_app;`
 	fmt.Printf("route_cache ready (%d cached answers)\n", n)
 }
 
-// coverIndexDef must match idx_tel_imei_cover in db/rds/schema.sql: ATTACH
-// refuses a partition index whose definition differs from the parent's.
-const coverIndexDef = `(imei, "time" DESC) INCLUDE (geom, speed, bearing, ignition)`
+// The covering index coverindex builds. coverIndexDef must match its line in
+// db/rds/schema.sql: ATTACH refuses a partition index whose definition
+// differs from the parent's. The partition suffix must differ from earlier
+// covering indexes' (idx_tel_imei_cover used _imei_cover): IF NOT EXISTS would
+// take an older index of that name as this one's and skip the build.
+const (
+	coverIndexName   = "idx_tel_imei_history"
+	coverIndexDef    = `(imei, "time" DESC) INCLUDE (geom, speed, bearing, ignition, jalan, kecamatan, kota, provinsi)`
+	coverIndexSuffix = "_imei_history"
+)
 
-// buildCoverIndex adds idx_tel_imei_cover to the live, partitioned telemetry
+// buildCoverIndex adds the covering index to the live, partitioned telemetry
 // table without blocking ingest.
 func buildCoverIndex(ctx context.Context, dst string) {
 	c := connect(ctx, dst, "dst")
@@ -209,7 +216,7 @@ func buildCoverIndex(ctx context.Context, dst string) {
 	}
 }
 
-// coverIndex builds idx_tel_imei_cover one partition at a time and reports
+// coverIndex builds the covering index one partition at a time and reports
 // each to out. It returns an error if any statement fails or the parent index
 // is still invalid at the end; running it again continues where it stopped.
 //
@@ -220,7 +227,7 @@ func buildCoverIndex(ctx context.Context, dst string) {
 // index-only scans skip the table only for pages marked all-visible, and an
 // index build does not mark them.
 func coverIndex(ctx context.Context, c *pgx.Conn, out io.Writer) error {
-	if _, err := c.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_tel_imei_cover ON ONLY telemetry `+coverIndexDef); err != nil {
+	if _, err := c.Exec(ctx, `CREATE INDEX IF NOT EXISTS `+coverIndexName+` ON ONLY telemetry `+coverIndexDef); err != nil {
 		return fmt.Errorf("parent index: %w", err)
 	}
 	parts, err := uncoveredPartitions(ctx, c)
@@ -228,7 +235,7 @@ func coverIndex(ctx context.Context, c *pgx.Conn, out io.Writer) error {
 		return err
 	}
 	for _, p := range parts {
-		tbl, idx := pgx.Identifier{p}.Sanitize(), pgx.Identifier{p + "_imei_cover"}.Sanitize()
+		tbl, idx := pgx.Identifier{p}.Sanitize(), pgx.Identifier{p + coverIndexSuffix}.Sanitize()
 
 		// An interrupted CONCURRENTLY build leaves its index behind, invalid;
 		// IF NOT EXISTS would then skip the rebuild and ATTACH would take it.
@@ -246,7 +253,7 @@ func coverIndex(ctx context.Context, c *pgx.Conn, out io.Writer) error {
 		if _, err := c.Exec(ctx, `CREATE INDEX CONCURRENTLY IF NOT EXISTS `+idx+` ON `+tbl+` `+coverIndexDef); err != nil {
 			return fmt.Errorf("%s: build: %w", p, err)
 		}
-		if _, err := c.Exec(ctx, `ALTER INDEX idx_tel_imei_cover ATTACH PARTITION `+idx); err != nil {
+		if _, err := c.Exec(ctx, `ALTER INDEX `+coverIndexName+` ATTACH PARTITION `+idx); err != nil {
 			return fmt.Errorf("%s: attach: %w", p, err)
 		}
 		built := time.Since(start)
@@ -258,27 +265,27 @@ func coverIndex(ctx context.Context, c *pgx.Conn, out io.Writer) error {
 	}
 
 	var valid bool
-	if err := c.QueryRow(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_tel_imei_cover'::regclass`).Scan(&valid); err != nil {
+	if err := c.QueryRow(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = $1::regclass`, coverIndexName).Scan(&valid); err != nil {
 		return err
 	}
 	if !valid {
 		left, _ := uncoveredPartitions(ctx, c)
-		return fmt.Errorf("idx_tel_imei_cover is still invalid; partitions without it: %s; run again", strings.Join(left, ", "))
+		return fmt.Errorf("%s is still invalid; partitions without it: %s; run again", coverIndexName, strings.Join(left, ", "))
 	}
-	fmt.Fprintf(out, "idx_tel_imei_cover: valid on %d partitions (%d built now)\n", countPartitions(ctx, c), len(parts))
+	fmt.Fprintf(out, "%s: valid on %d partitions (%d built now)\n", coverIndexName, countPartitions(ctx, c), len(parts))
 	return nil
 }
 
 // uncoveredPartitions lists telemetry's partitions with no index attached to
-// idx_tel_imei_cover, oldest first (the names end in YYYYMMDD).
+// the covering index, oldest first (the names end in YYYYMMDD).
 func uncoveredPartitions(ctx context.Context, c *pgx.Conn) ([]string, error) {
 	rows, err := c.Query(ctx, `
 SELECT p.relname::text FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhrelid
 WHERE i.inhparent = 'telemetry'::regclass
   AND NOT EXISTS (
     SELECT 1 FROM pg_inherits ii JOIN pg_index x ON x.indexrelid = ii.inhrelid
-    WHERE ii.inhparent = 'idx_tel_imei_cover'::regclass AND x.indrelid = p.oid)
-ORDER BY p.relname`)
+    WHERE ii.inhparent = $1::regclass AND x.indrelid = p.oid)
+ORDER BY p.relname`, coverIndexName)
 	if err != nil {
 		return nil, fmt.Errorf("list partitions: %w", err)
 	}

@@ -39,19 +39,24 @@ Tracking-first (the vehicle/asset registry was removed for now — see `0007`):
 - `geofences` — PostGIS polygons.
 - `tenants` — retained for future multi-tenancy (currently unused by telemetry).
 
-### History index (`idx_tel_imei_cover`)
+### History indexes (`idx_tel_imei_cover`, `idx_tel_imei_history`)
 
 `telemetry` is partitioned by UTC day, and one truck's rows are spread over
-hundreds of pages of each day among every other truck's. `idx_tel_imei_cover`
-(`imei, time DESC` plus `geom, speed, bearing, ignition`) holds every column of
-a history read that asks for `fields=lat,lon,speed,bearing,ignition,time`, so
-that read comes from the index alone: about 10 pages per truck-day instead of
-about 700. It is what makes the FMS bulk behaviour report fast. A read that
-also asks for address columns still visits the table.
+hundreds of pages of each day among every other truck's. A covering index
+holds every column a history read asks for, so that read comes from the index
+alone: tens of pages per truck-day instead of about 700. They are what make the
+FMS bulk behaviour report fast.
 
-`db/rds/schema.sql` creates it on a new database, and every daily partition
-made later inherits it. On a live database, build it with
-`telmigrate coverindex` instead (DST_DSN = the owner role). In prod, run it as
+- `idx_tel_imei_cover` (`imei, time DESC` plus `geom, speed, bearing,
+  ignition`) covers `fields=lat,lon,speed,bearing,ignition,time`.
+- `idx_tel_imei_history` adds `jalan, kecamatan, kota, provinsi`, so it also
+  covers the same read with the address (the report with events). A read that
+  asks for any other column still visits the table.
+
+`db/rds/schema.sql` creates both on a new database, and every daily partition
+made later inherits them. On a live database, `telmigrate coverindex` builds
+`idx_tel_imei_history` (the earlier `idx_tel_imei_cover` was built the same way
+and is left as it is), with DST_DSN = the owner role. In prod, run it as
 the one-off `karlo-prod-fms-dbtool` task with the command override
 `["coverindex"]`, after the archiver's nightly run. It builds each partition
 `CONCURRENTLY` (ingest keeps writing), attaches it, and vacuums it, printing one

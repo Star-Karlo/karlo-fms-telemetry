@@ -351,6 +351,10 @@ CREATE INDEX IF NOT EXISTS idx_tel_imei ON public.telemetry USING btree (imei, "
 -- visits the table, where one truck's rows are spread over hundreds of pages.
 -- On a live database build it with `telmigrate coverindex`, not this line.
 CREATE INDEX IF NOT EXISTS idx_tel_imei_cover ON public.telemetry USING btree (imei, "time" DESC) INCLUDE (geom, speed, bearing, ignition);
+-- The same plus the address columns, so a history read that also asks for the
+-- address (the bulk behaviour report with events) never visits the table either.
+-- On a live database build it with `telmigrate coverindex`, not this line.
+CREATE INDEX IF NOT EXISTS idx_tel_imei_history ON public.telemetry USING btree (imei, "time" DESC) INCLUDE (geom, speed, bearing, ignition, jalan, kecamatan, kota, provinsi);
 CREATE INDEX IF NOT EXISTS telemetry_time_idx ON public.telemetry USING btree ("time" DESC);
 
 -- ---------------------------------------------------------------------------
