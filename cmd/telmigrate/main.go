@@ -8,6 +8,7 @@
 //	telmigrate catchup FROM TO   AFTER cutover: append rows Tiger received in [FROM,TO) (RFC3339) that RDS lacks
 //	telmigrate indexes           build the forward-geocoding trigram indexes CONCURRENTLY on DST_DSN (safe on a live DB)
 //	telmigrate routecache        create the routing cache's table + indexes only (safe on a live DB)
+//	telmigrate coverindex        build idx_tel_imei_cover on every telemetry partition CONCURRENTLY, then vacuum each (safe on a live DB, re-runnable)
 //
 // Streaming COPY, one table at a time, and the two hypertables one DAY at a
 // time. A day is ~1.7 M rows; streaming keeps memory flat regardless, and
@@ -47,7 +48,7 @@ var dayTables = []string{"telemetry", "mobile_telemetry"}
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: telmigrate schema | copy [days] | verify [days] | indexes | routecache | catchup FROM TO | role")
+		log.Fatal("usage: telmigrate schema | copy [days] | verify [days] | indexes | routecache | coverindex | catchup FROM TO | role")
 	}
 	ctx := context.Background()
 	src, dst := os.Getenv("SRC_DSN"), os.Getenv("DST_DSN")
@@ -73,6 +74,8 @@ func main() {
 		buildIndexes(ctx, dst)
 	case "routecache":
 		createRouteCache(ctx, dst)
+	case "coverindex":
+		buildCoverIndex(ctx, dst)
 	case "catchup":
 		if len(os.Args) < 4 {
 			log.Fatal("usage: telmigrate catchup <from RFC3339> <to RFC3339>")

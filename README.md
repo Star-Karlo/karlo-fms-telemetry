@@ -39,6 +39,28 @@ Tracking-first (the vehicle/asset registry was removed for now — see `0007`):
 - `geofences` — PostGIS polygons.
 - `tenants` — retained for future multi-tenancy (currently unused by telemetry).
 
+### History index (`idx_tel_imei_cover`)
+
+`telemetry` is partitioned by UTC day, and one truck's rows are spread over
+hundreds of pages of each day among every other truck's. `idx_tel_imei_cover`
+(`imei, time DESC` plus `geom, speed, bearing, ignition`) holds every column of
+a history read that asks for `fields=lat,lon,speed,bearing,ignition,time`, so
+that read comes from the index alone: about 10 pages per truck-day instead of
+about 700. It is what makes the FMS bulk behaviour report fast. A read that
+also asks for address columns still visits the table.
+
+`db/rds/schema.sql` creates it on a new database, and every daily partition
+made later inherits it. On a live database, build it with
+`telmigrate coverindex` instead (DST_DSN = the owner role). In prod, run it as
+the one-off `karlo-prod-fms-dbtool` task with the command override
+`["coverindex"]`, after the archiver's nightly run. It builds each partition
+`CONCURRENTLY` (ingest keeps writing), attaches it, and vacuums it, printing one
+line per partition. It is safe to stop and run again: finished partitions are
+skipped, and an interrupted build is dropped and redone. A build that was
+running when the command stopped carries on inside Postgres, and the next run
+waits for it first. It exits non-zero unless the index is valid on every
+partition.
+
 ## Quickstart
 
 ```bash

@@ -347,6 +347,10 @@ CREATE INDEX IF NOT EXISTS idx_mob_geom ON public.mobile_telemetry USING gist (g
 CREATE INDEX IF NOT EXISTS mobile_telemetry_time_idx ON public.mobile_telemetry USING btree ("time" DESC);
 CREATE INDEX IF NOT EXISTS idx_tel_geom ON public.telemetry USING gist (geom, "time");
 CREATE INDEX IF NOT EXISTS idx_tel_imei ON public.telemetry USING btree (imei, "time" DESC);
+-- Holds every column of a history read without addresses, so that read never
+-- visits the table, where one truck's rows are spread over hundreds of pages.
+-- On a live database build it with `telmigrate coverindex`, not this line.
+CREATE INDEX IF NOT EXISTS idx_tel_imei_cover ON public.telemetry USING btree (imei, "time" DESC) INCLUDE (geom, speed, bearing, ignition);
 CREATE INDEX IF NOT EXISTS telemetry_time_idx ON public.telemetry USING btree ("time" DESC);
 
 -- ---------------------------------------------------------------------------
