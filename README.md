@@ -132,7 +132,7 @@ is `vss.karlo.id`. Which one is only these settings.
 | `VIDEO_S3_BUCKET` | `$S3_BUCKET`, else `karlo-fms-cold-storage` | Default bucket for clips |
 | `VIDEO_S3_BUCKETS` | empty | Comma-separated extra buckets a download may name (a customer's own bucket, e.g. `sibasuryastorage`). Any other bucket gets 400. |
 
-Production's VSS settings are switched with `scripts/switch-vss.sh karlo` (Karlo's own VSS at `vss-web.karlo.id`, users `karlo-api` and `karlo-player`, passwords in SSM `/karlo-fms/vss-karlo-password` and `/karlo-fms/vss-karlo-player-password`) or `scripts/switch-vss.sh gtrack` (the rollback). It logs in to the target first, then copies the running task definition with only the VSS settings changed, so the deployed image is kept. Terraform cannot make this change, because the task definition ignores `container_definitions`. `DRY_RUN=1` shows the before and after and changes nothing.
+Production's VSS settings are switched with `scripts/switch-vss.sh karlo` (Karlo's own VSS at `vss-web.karlo.id`, user `karlo-api`, password in SSM `/karlo-fms/vss-karlo-password`; set `VSS_KARLO_PLAYER_USERNAME` to also use a view-only player user, password in `/karlo-fms/vss-karlo-player-password`) or `scripts/switch-vss.sh gtrack` (the rollback). It logs in to the target first, then copies the running task definition with only the VSS settings changed, so the deployed image is kept. Terraform cannot make this change, because the task definition ignores `container_definitions`. `DRY_RUN=1` shows the before and after and changes nothing.
 
 A download with `alarm_id` copies exactly that event's uploaded clip for the
 channel, found in `dashcam_alarms` (or one camera-platform search if the stored

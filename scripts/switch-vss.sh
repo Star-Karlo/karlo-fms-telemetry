@@ -30,8 +30,10 @@ case "$TARGET" in
     BASE="${VSS_KARLO_URL:-https://vss-web.karlo.id}"
     USER_NAME="${VSS_KARLO_USERNAME:-karlo-api}"
     PW_PARAM="vss-karlo-password"
-    PLAYER_USER="${VSS_KARLO_PLAYER_USERNAME:-karlo-player}"
-    PLAYER_PARAM="vss-karlo-player-password"
+    # Optional view-only user for the browser's video links. Unset, the
+    # links carry karlo-api's token, as they carry StarKarlo's on gtrack.
+    PLAYER_USER="${VSS_KARLO_PLAYER_USERNAME:-}"
+    PLAYER_PARAM="${PLAYER_USER:+vss-karlo-player-password}"
     ;;
   gtrack)
     BASE="https://vss.gtrack.co.id"
