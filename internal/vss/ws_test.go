@@ -31,7 +31,8 @@ func TestParseAlarm(t *testing.T) {
 	if a.Code != 1 {
 		t.Errorf("code %d, want 1", a.Code)
 	}
-	if a.OccurredAt.Year() != 2018 || a.OccurredAt.Hour() != 9 {
+	// 09:34:20 device time is WIB, i.e. 02:34:20 UTC.
+	if a.OccurredAt.Year() != 2018 || a.OccurredAt.Hour() != 9 || a.OccurredAt.UTC().Hour() != 2 {
 		t.Errorf("occurred_at %v (from the event dtu, not the location dtu)", a.OccurredAt)
 	}
 	if a.Lat == nil || a.Lon == nil || *a.Lat != 22.5380726 || *a.Lon != 114.111992 {

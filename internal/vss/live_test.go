@@ -92,6 +92,19 @@ func TestLiveRawDeviceResponses(t *testing.T) {
 		t.Fatalf("device status: %v", err)
 	}
 	t.Logf("queryMoreDeviceStatus.action raw:\n%s", status)
+
+	// The last 30 minutes of the camera's own track, raw, to see every field a
+	// fix carries — Track() keeps only lat/lon/time, so anything else the device
+	// reports (OBD/CAN values such as rpm, fuel, coolant) is visible only here.
+	now := time.Now().In(time.FixedZone("WIB", 7*3600))
+	track, err := c.post(ctx, "/vss/track/getTrackList.action", map[string]any{
+		"deviceID": device, "beginTime": now.Add(-30 * time.Minute).Format("2006-01-02 15:04:05"),
+		"endTime": now.Format("2006-01-02 15:04:05"), "pageNum": 1, "pageCount": 3,
+	})
+	if err != nil {
+		t.Fatalf("track: %v", err)
+	}
+	t.Logf("getTrackList.action raw (3 fixes):\n%s", track)
 }
 
 // TestLiveEvidenceCounts logs how many events the evidence search returns per

@@ -116,13 +116,19 @@ func main() {
 	r.Get("/swagger/*", httpSwagger.WrapHandler)
 	h.Routes(r)
 
-	// Dashcam (Gtrack VSS) front. Empty VSS_BASE_URL leaves the endpoints
+	// Dashcam (Howen VSS) front. Empty VSS_BASE_URL leaves the endpoints
 	// answering 503 and touches nothing else. Video clips land in the same
 	// cold-storage bucket as the telemetry parquet, under video/.
+	//
+	// VSS_PUBLIC_URL and VSS_PLAYER_* are optional: unset, the browser loads
+	// the player from VSS_BASE_URL with the main account's token, as before.
 	vssClient := vss.New(vss.Config{
-		BaseURL:  env("VSS_BASE_URL", ""),
-		Username: env("VSS_USERNAME", ""),
-		Password: env("VSS_PASSWORD", ""),
+		BaseURL:        env("VSS_BASE_URL", ""),
+		Username:       env("VSS_USERNAME", ""),
+		Password:       env("VSS_PASSWORD", ""),
+		PublicURL:      env("VSS_PUBLIC_URL", ""),
+		PlayerUsername: env("VSS_PLAYER_USERNAME", ""),
+		PlayerPassword: env("VSS_PLAYER_PASSWORD", ""),
 	})
 	videoBucket := env("VIDEO_S3_BUCKET", env("S3_BUCKET", "karlo-fms-cold-storage"))
 	videoBuckets := strings.Split(env("VIDEO_S3_BUCKETS", ""), ",")
@@ -159,6 +165,14 @@ func main() {
 	// the push WebSocket, which the vendor server rejects at the handshake.
 	// No-op when VSS is not configured.
 	go dashcam.NewEvidenceRunner(vssClient, pool).Run(ctx)
+
+	// Push feed on top of the poller, so an alarm reaches FMS in seconds. Off
+	// unless VSS_ALARM_PUSH=true: Gtrack's server rejects the handshake, and on
+	// a server that accepts it the push id must first be confirmed to match the
+	// poller's alarmGuid (see AlarmPushRunner).
+	if env("VSS_ALARM_PUSH", "") == "true" {
+		go dashcam.NewAlarmPushRunner(vssClient, pool).Run(ctx)
+	}
 
 	// GMT Teletech GPS poller: pull the whole fleet's live status every 90s and
 	// store each vehicle as a telemetry reading (same shape as a device POST).

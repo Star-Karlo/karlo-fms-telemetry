@@ -119,13 +119,20 @@ Env: `DATABASE_URL`, `REDIS_ADDR`, `GEOCODE_ADDR`, `GEOHASH_PRECISION` (7),
 
 ### Dashcam clips (ingest, `/v1/dashcams/...`)
 
-The ingest service fronts the Gtrack VSS camera platform and copies clips to S3.
+The ingest service fronts the Howen VSS camera platform and copies clips to S3.
+Production uses Gtrack's server (`https://vss.gtrack.co.id`); Karlo's own server
+is `vss.karlo.id`. Which one is only these settings.
 
 | Env | Default | Purpose |
 |---|---|---|
-| `VSS_BASE_URL`, `VSS_USERNAME`, `VSS_PASSWORD` | empty (endpoints answer 503) | Camera platform login |
+| `VSS_BASE_URL`, `VSS_USERNAME`, `VSS_PASSWORD` | empty (endpoints answer 503) | Camera platform login this service uses for its own calls |
+| `VSS_PUBLIC_URL` | `$VSS_BASE_URL` | Root the browser loads the live and playback pages from. Set it when `VSS_BASE_URL` is a private address. Must be `https`, with a valid certificate on port 443 and on 36301, where the player opens its `wss://` video stream. |
+| `VSS_PLAYER_USERNAME`, `VSS_PLAYER_PASSWORD` | empty (main login is used) | A view-only camera platform user whose token goes into the live and playback links. The browser can read that token, and the main login's token can also cut a truck's fuel and power. Set both or neither. |
+| `VSS_ALARM_PUSH` | off | `true` adds the push WebSocket next to the 90-second evidence poller, so alarms arrive within seconds. Gtrack's server rejects the handshake. Before turning it on anywhere, check on one real event that the push `alarmID` equals the poller's `alarmGuid`; if they differ, every alarm is stored twice. |
 | `VIDEO_S3_BUCKET` | `$S3_BUCKET`, else `karlo-fms-cold-storage` | Default bucket for clips |
 | `VIDEO_S3_BUCKETS` | empty | Comma-separated extra buckets a download may name (a customer's own bucket, e.g. `sibasuryastorage`). Any other bucket gets 400. |
+
+Production's VSS settings are switched with `scripts/switch-vss.sh karlo` (Karlo's own VSS at `vss-web.karlo.id`, user `karlo-api`, password in SSM `/karlo-fms/vss-karlo-password`; set `VSS_KARLO_PLAYER_USERNAME` to also use a view-only player user, password in `/karlo-fms/vss-karlo-player-password`) or `scripts/switch-vss.sh gtrack` (the rollback). It logs in to the target first, then copies the running task definition with only the VSS settings changed, so the deployed image is kept. Terraform cannot make this change, because the task definition ignores `container_definitions`. `DRY_RUN=1` shows the before and after and changes nothing.
 
 A download with `alarm_id` copies exactly that event's uploaded clip for the
 channel, found in `dashcam_alarms` (or one camera-platform search if the stored

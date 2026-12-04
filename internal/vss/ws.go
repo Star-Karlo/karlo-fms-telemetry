@@ -12,7 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// The Gtrack VSS real-time protocol (API PDF §4). Everything is a JSON frame
+// The VSS real-time protocol (API PDF §4). Everything is a JSON frame
 // with an integer `action`; the server pushes on the same socket after we
 // subscribe.
 const (
@@ -185,7 +185,10 @@ func parseAlarm(data []byte) (Alarm, bool) {
 	}
 	p := head.Payload
 	a := Alarm{DeviceID: p.DeviceID, AlarmID: p.AlarmID, Code: toInt(p.Payload.EC), Raw: string(data)}
-	if t, err := time.Parse("2006-01-02 15:04:05", p.Payload.DTU); err == nil {
+	// dtu is device-local wall time with no zone, and the devices run WIB —
+	// the same reading the evidence poller applies. Parsed as UTC it would land
+	// 7 h late and never line up with the poller's row for the same event.
+	if t, err := time.ParseInLocation("2006-01-02 15:04:05", p.Payload.DTU, deviceZone); err == nil {
 		a.OccurredAt = t
 	} else {
 		a.OccurredAt = time.Now()
