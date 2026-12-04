@@ -80,6 +80,26 @@ CREATE TABLE IF NOT EXISTS dashcam_alarms (
   CONSTRAINT dashcam_alarms_pkey PRIMARY KEY (id)
 );
 
+-- The truck's OBD values as the dashcam reports them; see
+-- db/migrations/0027_dashcam_obd.sql. On the live DB: telmigrate dashcamobd.
+CREATE TABLE IF NOT EXISTS dashcam_obd (
+  device_id text NOT NULL,
+  reported_at timestamptz NOT NULL,
+  engine_on boolean,
+  rpm double precision,
+  speed_kmh double precision,
+  coolant_c double precision,
+  fuel_rate double precision,
+  instant_fuel double precision,
+  supply_volts double precision,
+  mileage_total double precision,
+  lat double precision,
+  lon double precision,
+  raw jsonb,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT dashcam_obd_pkey PRIMARY KEY (device_id, reported_at)
+);
+
 CREATE TABLE IF NOT EXISTS device_generation (
   imei text NOT NULL,
   generation text NOT NULL,

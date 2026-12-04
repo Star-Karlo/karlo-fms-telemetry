@@ -17,9 +17,13 @@ import (
 // reads the same table via /v1/dashcams/alarms, so alerts, notifications and
 // webhooks flow unchanged; the difference is each alarm now also carries its
 // evidence clip + snapshot download URLs.
+//
+// The same device list also carries each camera's OBD snapshot, so this runner
+// hands it to the OBDStore on every sweep — vehicle data at no extra VSS cost.
 type EvidenceRunner struct {
 	vss    *vss.Client
 	pool   *pgxpool.Pool
+	obd    *OBDStore
 	every  time.Duration
 	window time.Duration
 }
@@ -28,6 +32,7 @@ func NewEvidenceRunner(client *vss.Client, pool *pgxpool.Pool) *EvidenceRunner {
 	return &EvidenceRunner{
 		vss:   client,
 		pool:  pool,
+		obd:   NewOBDStore(pool),
 		every: 90 * time.Second,
 		// Wide look-back: catches infrequent events and absorbs any timezone skew
 		// between our query window and the server's clock. Dedup on alarmGuid
@@ -65,6 +70,7 @@ func (r *EvidenceRunner) tick(ctx context.Context) {
 		log.Printf("evidence poller: list devices: %v", err)
 		return
 	}
+	r.obd.Store(ctx, devices)
 	now := time.Now().In(wib)
 	to := now.Add(2 * time.Hour) // small forward buffer for any clock skew
 	from := now.Add(-r.window)

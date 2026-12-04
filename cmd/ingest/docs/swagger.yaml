@@ -104,6 +104,36 @@ definitions:
       time:
         type: string
     type: object
+  dashcam.OBDDTO:
+    properties:
+      coolant_c:
+        type: number
+      device_id:
+        type: string
+      engine_on:
+        type: boolean
+      fuel_rate:
+        type: number
+      instant_fuel:
+        type: number
+      lat:
+        type: number
+      lon:
+        type: number
+      mileage_total:
+        type: number
+      raw:
+        description: Raw is the camera's full status report, only with raw=1.
+        type: object
+      reported_at:
+        type: string
+      rpm:
+        type: number
+      speed_kmh:
+        type: number
+      supply_volts:
+        type: number
+    type: object
   dashcam.TrackPoint:
     properties:
       lat:
@@ -587,6 +617,65 @@ paths:
       - IngestKey: []
       - ServiceToken: []
       summary: Embeddable live-view URL
+      tags:
+      - dashcams
+  /v1/dashcams/{deviceId}/obd:
+    get:
+      description: The truck's engine values as the camera reported them — engine
+        on, RPM, speed, coolant temperature, fuel rate — plus supply voltage, odometer
+        and position at the same report. One snapshot per camera per poll (about 90
+        s) while the camera is reporting; newest first. limit=1 gives the latest.
+        Fields the truck's ECU does not send read 0. fuel_rate, instant_fuel and mileage_total
+        are stored in the device's units, which are not yet confirmed. Tenant-agnostic;
+        FMS maps the camera to a vehicle.
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: snapshots at or after this time (RFC3339); default 24 h before
+          to
+        in: query
+        name: from
+        type: string
+      - description: snapshots before this time (RFC3339); default now
+        in: query
+        name: to
+        type: string
+      - description: max rows (default 1000, max 5000)
+        in: query
+        name: limit
+        type: integer
+      - description: 1 to include the camera's full status report
+        in: query
+        name: raw
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dashcam.OBDDTO'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: A camera's OBD (vehicle data) snapshots
       tags:
       - dashcams
   /v1/dashcams/{deviceId}/track:

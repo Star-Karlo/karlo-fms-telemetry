@@ -86,6 +86,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/dashcams/{deviceId}/videos", h.gated(h.videos))
 	r.Get("/v1/dashcams/{deviceId}/evidence", h.gated(h.evidence))
 	r.Get("/v1/dashcams/{deviceId}/track", h.gated(h.track))
+	r.Get("/v1/dashcams/{deviceId}/obd", h.gated(h.obd))
 	r.Get("/v1/dashcams/{deviceId}/live", h.gated(h.live))
 	r.Post("/v1/dashcams/{deviceId}/download", h.gated(h.startDownload))
 	r.Get("/v1/dashcams/downloads/{jobId}", h.gated(h.downloadStatus))

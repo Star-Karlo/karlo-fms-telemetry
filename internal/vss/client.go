@@ -308,6 +308,10 @@ type Device struct {
 	LastOfflineTime string `json:"lastofflinetime"`
 	Longitude       any    `json:"longitude"`
 	Latitude        any    `json:"latitude"`
+	// LastStatusJSON is the camera's latest status report, a JSON document
+	// packed into a string: location, G-sensor, supply voltage, mileage, SD
+	// card, SIM use — and the truck's OBD values. See OBD().
+	LastStatusJSON string `json:"lastStatusJson"`
 }
 
 // Online reports whether the device is reachable. -1 is offline and 0 is

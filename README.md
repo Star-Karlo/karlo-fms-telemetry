@@ -131,6 +131,17 @@ A download with `alarm_id` copies exactly that event's uploaded clip for the
 channel, found in `dashcam_alarms` (or one camera-platform search if the stored
 link fails). It never pulls from the SD card.
 
+**Vehicle data (OBD) from the cameras.** Each camera's latest status report in
+the VSS device list carries the truck's OBD values. The evidence poller already
+fetches that list every 90 s, and it stores each new snapshot in `dashcam_obd`:
+engine on, RPM, speed, coolant temperature, fuel rate, supply voltage, odometer
+and position, plus the full report as `raw`. Read it with
+`GET /v1/dashcams/{deviceId}/obd?from=&to=&limit=` (newest first, so `limit=1`
+gives the latest). Fields the truck's ECU does not send read 0. `fuel_rate`,
+`instant_fuel` and `mileage_total` are in the device's units, not yet confirmed.
+On RDS the table is created with `telmigrate dashcamobd`. Until that has run,
+the service logs one line and retries every 10 minutes, so no restart is needed.
+
 **Local loop without the real camera platform** (its logins are rate-limited and
 shared with production):
 
