@@ -32,6 +32,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -123,6 +124,17 @@ type Client struct {
 // self-inflicted lockout. After a failed login every caller gets the same
 // cached error until the cooldown passes, then exactly one retry is allowed.
 const loginCooldown = 30 * time.Second
+
+// statusLoginTooFrequent is the login throttle itself. Karlo's own VSS keeps
+// refusing an account for about ten minutes once it trips: on 2026-12-04 a
+// burst of three logins was refused again 1 and 4 minutes later and accepted
+// after 19. Retrying every loginCooldown inside that window adds attempts the
+// server may count against the account, so a throttled login waits out the
+// whole window instead.
+const (
+	statusLoginTooFrequent = 10082
+	loginThrottledCooldown = 10 * time.Minute
+)
 
 // New builds a client. A long timeout: VSS sits behind mobile networks and the
 // device-list call over a few thousand units is not fast.
@@ -234,7 +246,12 @@ func (c *Client) Token(ctx context.Context) (string, error) {
 		return "", c.loginErr
 	}
 	if err := c.login(ctx); err != nil {
-		c.loginErr, c.cooldown = err, time.Now().Add(loginCooldown)
+		wait := loginCooldown
+		var ae *APIError
+		if errors.As(err, &ae) && ae.Status == statusLoginTooFrequent {
+			wait = loginThrottledCooldown
+		}
+		c.loginErr, c.cooldown = err, time.Now().Add(wait)
 		return "", err
 	}
 	c.loginErr = nil

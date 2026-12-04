@@ -15,7 +15,10 @@
 # The password is never printed.
 #
 #   DRY_RUN=1   show the before/after VSS settings and register nothing
-#   SKIP_LOGIN=1  skip the login check (only with DRY_RUN, before the users exist)
+#   SKIP_LOGIN=1  skip the login check: before the user exists (with DRY_RUN),
+#                 or when the login was verified minutes ago. Karlo's VSS
+#                 refuses an account for ~10 min after a few quick logins
+#                 (10082), and the new ingest task logs in right after this.
 set -euo pipefail
 
 TARGET="${1:-}"
