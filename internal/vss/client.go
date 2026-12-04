@@ -1,11 +1,12 @@
-// Package vss talks to a Gtrack VSS platform — the server the dashcams (MDVRs)
-// report to.
+// Package vss talks to a Howen VSS platform — the server the dashcams (MDVRs)
+// report to. Gtrack hosts one (vss.gtrack.co.id); Karlo runs its own
+// (vss.karlo.id). Which one is purely VSS_BASE_URL and the credentials.
 //
 // THIS LIVES IN THE TELEMETRY SERVICE, not FMS. The architecture is: dashcam ->
 // VSS -> this service -> FMS. Raw video/GPS/events stay on this side (the same
 // layer as GPS ingest); FMS only ever consumes this service's API and never
-// touches VSS. When Karlo builds its own VSS later, only this package's target
-// changes — FMS is unaffected.
+// touches VSS. Moving to another VSS server changes only this package's
+// target — FMS is unaffected.
 //
 // THREE THINGS THE VENDOR API DOES THAT SHAPE THIS CLIENT:
 //
@@ -70,6 +71,22 @@ type Config struct {
 	BaseURL  string
 	Username string
 	Password string
+
+	// PublicURL is the root BROWSERS load the player pages from. Empty = BaseURL.
+	// It differs from BaseURL when this service reaches VSS on a private address
+	// (e.g. "http://10.0.3.7:9966") that no browser can open. It must be https in
+	// production: the pages are iframed into an https site, and on https the
+	// vendor player streams over wss://<this host>:36301, so that port needs a
+	// valid certificate for this name too.
+	PublicURL string
+
+	// PlayerUsername/PlayerPassword are the VSS account whose token goes into
+	// the live/playback URLs. Empty = the main account above. Set them to a
+	// VIEW-ONLY VSS user: the token sits in the browser, and the main account's
+	// token can also call apiVehicleControl (actions 6 and 8 cut a vehicle's
+	// fuel and power). Both or neither — one without the other is ignored.
+	PlayerUsername string
+	PlayerPassword string
 }
 
 // Enabled reports whether the integration is configured. Everything else
@@ -87,6 +104,10 @@ var ErrNotConfigured = fmt.Errorf("vss: not configured (set VSS_BASE_URL, VSS_US
 type Client struct {
 	cfg  Config
 	http *http.Client
+
+	// player logs in as the view-only account for the video URLs. nil = use
+	// this client's own token.
+	player *Client
 
 	mu       sync.Mutex
 	token    string
@@ -106,7 +127,34 @@ const loginCooldown = 30 * time.Second
 // New builds a client. A long timeout: VSS sits behind mobile networks and the
 // device-list call over a few thousand units is not fast.
 func New(cfg Config) *Client {
-	return &Client{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}}
+	c := &Client{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}}
+	if cfg.PlayerUsername != "" && cfg.PlayerPassword != "" {
+		c.player = &Client{
+			cfg:  Config{BaseURL: cfg.BaseURL, Username: cfg.PlayerUsername, Password: cfg.PlayerPassword},
+			http: c.http,
+		}
+	}
+	return c
+}
+
+// playerToken is the token the video URLs carry: the view-only account's when
+// one is configured, else the main account's.
+func (c *Client) playerToken(ctx context.Context) (string, error) {
+	if !c.cfg.Enabled() {
+		return "", ErrNotConfigured
+	}
+	if c.player != nil {
+		return c.player.Token(ctx)
+	}
+	return c.Token(ctx)
+}
+
+// publicBase is the root the browser loads the player pages from.
+func (c *Client) publicBase() string {
+	if c.cfg.PublicURL != "" {
+		return strings.TrimRight(c.cfg.PublicURL, "/")
+	}
+	return strings.TrimRight(c.cfg.BaseURL, "/")
 }
 
 // Enabled reports whether this client can talk to anything.
@@ -167,10 +215,10 @@ func (c *Client) login(ctx context.Context) error {
 
 // Token returns a valid API token, logging in when the cached one is stale.
 //
-// Exported because the video pages are iframes: the browser loads them straight
-// from VSS and the token has to travel in that URL. See the note on
-// PlaybackURL — the FMS side keeps the token out of persisted state and mints
-// it per view.
+// This is the MAIN account's token. The video URLs do not use it directly —
+// they go through playerToken, which prefers the view-only player account. The
+// FMS side keeps whichever token it gets out of persisted state and mints it
+// per view.
 func (c *Client) Token(ctx context.Context) (string, error) {
 	if !c.cfg.Enabled() {
 		return "", ErrNotConfigured
@@ -373,15 +421,16 @@ func (c *Client) DeviceStatus(ctx context.Context, deviceIDs ...string) ([]Statu
 // THE TOKEN TRAVELS IN THIS URL. That is the vendor's iframe contract and
 // cannot be avoided while using their player. Two consequences the caller must
 // respect: mint it per view rather than storing it, and understand that the
-// token carries whatever privileges the VSS ACCOUNT has — with an admin
+// token carries whatever privileges its VSS ACCOUNT has — with an admin
 // account that includes apiVehicleControl, whose actions 6 and 8 cut a
-// vehicle's oil and electrical circuits. A view-only VSS user removes that
-// exposure entirely and is a one-line env change.
+// vehicle's oil and electrical circuits. Hence the separate player account
+// (Config.PlayerUsername): set it to a view-only VSS user and the browser never
+// holds the main account's token.
 //
 // stream: 1 main stream, 0 sub-stream. Sub is the default — a fleet screen
 // showing several trucks over mobile links wants the smaller stream.
 func (c *Client) LiveURL(ctx context.Context, deviceID string, channels []int, mainStream bool) (string, error) {
-	tok, err := c.Token(ctx)
+	tok, err := c.playerToken(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -399,13 +448,13 @@ func (c *Client) LiveURL(ctx context.Context, deviceID string, channels []int, m
 	// buffer=0 on the vendor's advice for anything phone-shaped; a 2 s buffer
 	// on a live camera is a long time when you are watching an incident.
 	q.Set("buffer", "0")
-	return strings.TrimRight(c.cfg.BaseURL, "/") + "/vss/apiPage/RealVideo.html?" + q.Encode(), nil
+	return c.publicBase() + "/vss/apiPage/RealVideo.html?" + q.Encode(), nil
 }
 
 // PlaybackURL builds the embeddable playback page for a time range.
 // from/to are formatted as the vendor requires: YYYYMMDDHHmmss.
 func (c *Client) PlaybackURL(ctx context.Context, deviceID string, channels []int, from, to time.Time) (string, error) {
-	tok, err := c.Token(ctx)
+	tok, err := c.playerToken(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -419,7 +468,7 @@ func (c *Client) PlaybackURL(ctx context.Context, deviceID string, channels []in
 	q.Set("wnum", "1")
 	q.Set("panel", "0")
 	q.Set("buffer", "0")
-	return strings.TrimRight(c.cfg.BaseURL, "/") + "/vss/apiPage/ReplayVideo.html?" + q.Encode(), nil
+	return c.publicBase() + "/vss/apiPage/ReplayVideo.html?" + q.Encode(), nil
 }
 
 // joinChannels renders the vendor's underscore-separated channel list. Channels
