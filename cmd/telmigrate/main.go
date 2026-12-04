@@ -8,6 +8,7 @@
 //	telmigrate catchup FROM TO   AFTER cutover: append rows Tiger received in [FROM,TO) (RFC3339) that RDS lacks
 //	telmigrate indexes           build the forward-geocoding trigram indexes CONCURRENTLY on DST_DSN (safe on a live DB)
 //	telmigrate routecache        create the routing cache's table + indexes only (safe on a live DB)
+//	telmigrate dashcamobd        create the dashcam OBD table only (safe on a live DB)
 //	telmigrate coverindex        build idx_tel_imei_history on every telemetry partition CONCURRENTLY, then vacuum each (safe on a live DB, re-runnable)
 //
 // Streaming COPY, one table at a time, and the two hypertables one DAY at a
@@ -48,7 +49,7 @@ var dayTables = []string{"telemetry", "mobile_telemetry"}
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: telmigrate schema | copy [days] | verify [days] | indexes | routecache | coverindex | catchup FROM TO | role")
+		log.Fatal("usage: telmigrate schema | copy [days] | verify [days] | indexes | routecache | dashcamobd | coverindex | catchup FROM TO | role")
 	}
 	ctx := context.Background()
 	src, dst := os.Getenv("SRC_DSN"), os.Getenv("DST_DSN")
@@ -74,6 +75,8 @@ func main() {
 		buildIndexes(ctx, dst)
 	case "routecache":
 		createRouteCache(ctx, dst)
+	case "dashcamobd":
+		createDashcamOBD(ctx, dst)
 	case "coverindex":
 		buildCoverIndex(ctx, dst)
 	case "catchup":
@@ -193,6 +196,40 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON route_cache TO telemetry_app;`
 	var n int64
 	_ = c.QueryRow(ctx, `SELECT count(*) FROM route_cache`).Scan(&n)
 	fmt.Printf("route_cache ready (%d cached answers)\n", n)
+}
+
+// createDashcamOBD makes just the dashcam OBD table. Same reasoning as
+// createRouteCache: touches nothing but its own table, idempotent, safe while
+// ingest is serving. Must match db/migrations/0027_dashcam_obd.sql and the
+// table in db/rds/schema.sql.
+func createDashcamOBD(ctx context.Context, dst string) {
+	c := connect(ctx, dst, "dst")
+	defer c.Close(ctx)
+	const ddl = `
+CREATE TABLE IF NOT EXISTS dashcam_obd (
+  device_id     text        NOT NULL,
+  reported_at   timestamptz NOT NULL,
+  engine_on     boolean,
+  rpm           double precision,
+  speed_kmh     double precision,
+  coolant_c     double precision,
+  fuel_rate     double precision,
+  instant_fuel  double precision,
+  supply_volts  double precision,
+  mileage_total double precision,
+  lat           double precision,
+  lon           double precision,
+  raw           jsonb,
+  received_at   timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT dashcam_obd_pkey PRIMARY KEY (device_id, reported_at)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON dashcam_obd TO telemetry_app;`
+	if _, err := c.Exec(ctx, ddl); err != nil {
+		log.Fatalf("dashcamobd: %v", err)
+	}
+	var n int64
+	_ = c.QueryRow(ctx, `SELECT count(*) FROM dashcam_obd`).Scan(&n)
+	fmt.Printf("dashcam_obd ready (%d snapshots)\n", n)
 }
 
 // The covering index coverindex builds. coverIndexDef must match its line in

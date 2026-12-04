@@ -374,6 +374,88 @@
                 }
             }
         },
+        "/v1/dashcams/{deviceId}/obd": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "The truck's engine values as the camera reported them — engine on, RPM, speed, coolant temperature, fuel rate — plus supply voltage, odometer and position at the same report. One snapshot per camera per poll (about 90 s) while the camera is reporting; newest first. limit=1 gives the latest. Fields the truck's ECU does not send read 0. fuel_rate, instant_fuel and mileage_total are stored in the device's units, which are not yet confirmed. Tenant-agnostic; FMS maps the camera to a vehicle.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcams"
+                ],
+                "summary": "A camera's OBD (vehicle data) snapshots",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "snapshots at or after this time (RFC3339); default 24 h before to",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "snapshots before this time (RFC3339); default now",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "max rows (default 1000, max 5000)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "1 to include the camera's full status report",
+                        "name": "raw",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dashcam.OBDDTO"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dashcams/{deviceId}/track": {
             "get": {
                 "security": [
@@ -1328,6 +1410,51 @@
                 },
                 "time": {
                     "type": "string"
+                }
+            }
+        },
+        "dashcam.OBDDTO": {
+            "type": "object",
+            "properties": {
+                "coolant_c": {
+                    "type": "number"
+                },
+                "device_id": {
+                    "type": "string"
+                },
+                "engine_on": {
+                    "type": "boolean"
+                },
+                "fuel_rate": {
+                    "type": "number"
+                },
+                "instant_fuel": {
+                    "type": "number"
+                },
+                "lat": {
+                    "type": "number"
+                },
+                "lon": {
+                    "type": "number"
+                },
+                "mileage_total": {
+                    "type": "number"
+                },
+                "raw": {
+                    "description": "Raw is the camera's full status report, only with raw=1.",
+                    "type": "object"
+                },
+                "reported_at": {
+                    "type": "string"
+                },
+                "rpm": {
+                    "type": "number"
+                },
+                "speed_kmh": {
+                    "type": "number"
+                },
+                "supply_volts": {
+                    "type": "number"
                 }
             }
         },
