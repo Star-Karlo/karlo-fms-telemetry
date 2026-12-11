@@ -200,6 +200,10 @@ func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, PutSettingsResponse{DeviceID: deviceID, Offline: true})
 		return
 	}
+	if errors.Is(o.err, errBadChange) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": o.err.Error()})
+		return
+	}
 	if o.err != nil {
 		h.fail(w, o.err)
 		return

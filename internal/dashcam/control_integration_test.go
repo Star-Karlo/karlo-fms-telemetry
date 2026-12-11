@@ -178,3 +178,52 @@ func TestVoiceDeliveryFinishesOnReport(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// A write by Karlo key reaches the camera's own fields, keeps the rest of the
+// alert group, needs nothing in VSS_SETTINGS_WRITABLE (only SPEED is there)
+// and answers before and after by key.
+func TestCatalogWriteByKey(t *testing.T) {
+	_, fake, api, pool := controlDB(t)
+	seedMC30(t, fake, "TCAM1")
+	body := strings.NewReader(`{"actor":"test:u1","values":{"dms.smoking.interval_s":299,"voice.volume":3}}`)
+	req, _ := http.NewRequest(http.MethodPut, api+"/v1/dashcams/TCAM1/settings/values", body)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got PutSettingValuesResponse
+	_ = json.NewDecoder(resp.Body).Decode(&got)
+	if resp.StatusCode != http.StatusOK || !got.Applied {
+		t.Fatalf("code %d %+v", resp.StatusCode, got)
+	}
+	if got.Before["dms.smoking.interval_s"] != float64(300) || got.After["dms.smoking.interval_s"] != float64(299) ||
+		got.After["voice.volume"] != float64(3) {
+		t.Fatalf("before %v after %v", got.Before, got.After)
+	}
+	smoke, _ := fake.Setting("TCAM1", "DMS", "smoke_alarm")
+	if m, _ := smoke.(map[string]any); m["delay"] != "299" || m["enable"] != "1" || m["limit"] != "20" {
+		t.Fatalf("camera smoke_alarm = %v; want delay 299 and the rest kept", smoke)
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM dashcam_commands WHERE device_id = 'TCAM1' AND kind = 'settings' AND actor = 'test:u1' AND outcome = 'ok'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("audit rows %d %v", n, err)
+	}
+}
+
+// A raw write naming a field the camera does not have is the caller's
+// mistake: 400, not "camera platform unreachable".
+func TestRawWriteOfUnknownFieldIs400(t *testing.T) {
+	_, _, api, _ := controlDB(t)
+	body := strings.NewReader(`{"actor":"test:u1","settings":{"SPEED":{"harshbrakin":{"limit":"12"}}}}`)
+	req, _ := http.NewRequest(http.MethodPut, api+"/v1/dashcams/TCAM1/settings", body)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("code %d; want 400", resp.StatusCode)
+	}
+}

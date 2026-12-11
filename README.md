@@ -160,8 +160,12 @@ control which camera before it calls; this service records the actor.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /v1/dashcams/{id}/settings?segments=A,B&actor=` | Reads whole settings segments from the camera, live |
-| `PUT /v1/dashcams/{id}/settings` | Writes fields, returns the values before and after |
+| `GET /v1/dashcams/settings-catalog?model=` | The settings Karlo offers for a camera model, by Karlo key (no model: the models with a catalog) |
+| `GET /v1/dashcams/{id}/settings-catalog` | The same, for the camera's model |
+| `GET /v1/dashcams/{id}/settings/values?actor=&keys=` | Reads the catalog's settings from the camera, live, by Karlo key |
+| `PUT /v1/dashcams/{id}/settings/values` | Writes settings by Karlo key, checked against the catalog |
+| `GET /v1/dashcams/{id}/settings?segments=A,B&actor=` | Reads whole raw settings segments from the camera, live |
+| `PUT /v1/dashcams/{id}/settings` | Writes raw fields, returns the values before and after (Karlo debugging) |
 | `POST /v1/dashcams/{id}/text` | Shows a text on the camera's screen, or reads it aloud (`speak: true`) |
 | `GET /v1/dashcams/{id}/intercom?actor=` | Two-way voice page (`dialog.html`, https on port 36301) |
 | `GET /v1/dashcams/{id}/listen?channel=&actor=` | Listen-only page (`RealListen.html`) |
@@ -175,6 +179,23 @@ control which camera before it calls; this service records the actor.
   runner sends to each waiting camera that is online, retries a refusal up to
   3 times (offline time does not count), and marks a camera still offline when
   the job expires (default 24 h, at most 7 days) as `expired`.
+- **The settings catalog** (`internal/dashcam/catalog.go`, one file per model,
+  e.g. `catalog_mc30.go`) is how FMS, Kila and master data change settings.
+  Each setting has a stable Karlo key (`dms.smoking.interval_s`) mapped to the
+  camera's own segment and field (`DMS` `smoke_alarm.delay`), with labels in
+  English and Indonesian, type, unit, range or options, and a level (`basic`
+  for client admins, `advanced` for Karlo staff). This service only labels the
+  level; master data decides who may use which. Master data stores profiles by
+  key, so another model maps the same key to its own field. A key write must
+  be in the camera model's catalog and `confirmed` (403 otherwise) and fit its
+  range (400); it is not governed by `VSS_SETTINGS_WRITABLE`. Unconfirmed
+  entries (the G-sensor thresholds and waits, whose unit the manual and the
+  camera disagree on) are read but not written. A model with no catalog is
+  read-only by key. Sources for MC30-01: the camera's own reads
+  (`testdata/mc30-01-settings.json`, which the tests check every path
+  against), VSS web's parameter pages for labels, options and ranges, and the
+  Howen MC30-01H manual for meanings. Where none gives a range, the entry's
+  note says the range is Karlo's.
 - **Settings segment names** (`VERSIONINFO`, `JTBASE`, `DMS`, `ADAS`, `SPEED`,
   `GSENSOR`, `STORE`, ...) are the `postKey` values in VSS web's
   `js/parameter/MDVR_web.js`; VSS cannot list them through the API. A read of
@@ -185,7 +206,8 @@ control which camera before it calls; this service records the actor.
   segments first, lays the requested fields over them, down into groups, and
   sends the whole segments back (the API never says a partial segment is
   safe), and the log keeps the old values. A segment the camera returns
-  nothing for is not written, and a field name it did not report is refused.
+  nothing for is not written, and a field name it did not report is refused
+  (400).
   Numbers go as text, as the camera reports them. `SERVER` (center
   addresses), `DIALUP` (APN), `JTBASE` (device id, center protocols),
   `UPGRADE`, `WIFI` (4G proxy) and `POWER` (shutdown, timed power off) are

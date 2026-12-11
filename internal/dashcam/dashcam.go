@@ -55,6 +55,7 @@ type Handler struct {
 	// Control (control.go): nil = the control endpoints are not mounted.
 	ctl     *Control
 	ctlAuth AuthFunc
+	models  modelCache // each camera's model, for the settings catalog
 
 	// Seams so tests can run the download path without AWS or a database.
 	upload     func(ctx context.Context, bucket, key, path string) error
@@ -98,6 +99,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/dashcams/alarms", h.gated(h.alarms))
 	if h.ctl != nil {
 		h.controlRoutes(r)
+		h.catalogRoutes(r)
 	}
 }
 

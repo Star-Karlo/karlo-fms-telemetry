@@ -29,6 +29,15 @@ func (f *Fake) Commands() []Command {
 	return append([]Command(nil), f.commands...)
 }
 
+// SetSegment replaces one settings segment of a camera, as the camera would
+// report it.
+func (f *Fake) SetSegment(device, name string, seg map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.segment(device, name)
+	f.settings[device][name] = seg
+}
+
 // Setting returns one stored field of a camera's settings.
 func (f *Fake) Setting(device, segment, field string) (any, bool) {
 	f.mu.Lock()
