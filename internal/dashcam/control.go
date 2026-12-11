@@ -22,10 +22,9 @@ package dashcam
 // ingest key (see ingest.Handler.AuthorizedControl).
 //
 // SETTINGS SAFETY: a settings write may only touch segments listed in
-// VSS_SETTINGS_WRITABLE ("*" = any). Empty = no writes at all. Some segments
-// (the center server address, the network/APN) can cut a camera off from VSS
-// for good, which takes a truck visit to undo; list segments one by one once
-// their meaning is known from Howen's parameter document.
+// VSS_SETTINGS_WRITABLE ("*" = any). Empty = no writes at all. The segments in
+// neverWritable are refused even with "*": each can cut a camera off from VSS,
+// which takes a truck visit to undo.
 //
 // Restart, factory reset, fuel cut and power cut (apiVehicleControl actions
 // 1, 2, 5-8) are deliberately not offered.
@@ -128,8 +127,27 @@ func NewControl(client *vss.Client, pool *pgxpool.Pool, cfg ControlConfig) *Cont
 	return c
 }
 
+// neverWritable are the segments no settings write may touch, whatever
+// VSS_SETTINGS_WRITABLE says. Names are the postKey values in VSS web's
+// js/parameter/MDVR_web.js. Each can cut a camera off from VSS:
+//   - SERVER: the center server addresses and ports
+//   - DIALUP: the mobile APN, user and password
+//   - JTBASE: the device id the camera registers with, and the center protocols
+//   - UPGRADE: the firmware upgrade server
+//   - WIFI: includes the 4G proxy setting
+//   - POWER: low-voltage cut-off, shutdown delay and timed power off; a wrong
+//     value keeps the camera switched off
+//
+// Change these in VSS web, by someone who can reach the truck.
+var neverWritable = map[string]bool{"SERVER": true, "DIALUP": true, "JTBASE": true, "UPGRADE": true, "WIFI": true, "POWER": true}
+
 // writable reports whether a settings write may touch the segment.
-func (c *Control) writable(segment string) bool { return c.any || c.seg[segment] }
+func (c *Control) writable(segment string) bool {
+	if neverWritable[strings.ToUpper(strings.TrimSpace(segment))] {
+		return false
+	}
+	return c.any || c.seg[segment]
+}
 
 // callbackURL is where VSS posts voice delivery reports, or "" when not set up.
 func (c *Control) callbackURL() string {
@@ -170,6 +188,9 @@ func (c *Control) validate(kind string, p *Payload) error {
 		for seg, fields := range p.Settings {
 			if strings.TrimSpace(seg) == "" || len(fields) == 0 {
 				return errors.New("every settings segment needs a name and at least one field")
+			}
+			if neverWritable[strings.ToUpper(strings.TrimSpace(seg))] {
+				return fmt.Errorf("%w: segment %q can cut the camera off from VSS and is never written through the API; change it in VSS web", errNotWritable, seg)
 			}
 			if !c.writable(seg) {
 				return fmt.Errorf("%w: segment %q is not in VSS_SETTINGS_WRITABLE", errNotWritable, seg)

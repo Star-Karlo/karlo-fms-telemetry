@@ -3,6 +3,7 @@ package dashcam
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,7 +48,7 @@ func controlDB(t *testing.T) (*Control, *vsstest.Fake, string, *pgxpool.Pool) {
 	r := chi.NewRouter()
 	api := httptest.NewServer(r)
 	t.Cleanup(api.Close)
-	ctl := NewControl(client, pool, ControlConfig{Writable: []string{"JTBASE"}, CallbackBase: api.URL, CallbackSecret: "s3cret"})
+	ctl := NewControl(client, pool, ControlConfig{Writable: []string{"SPEED"}, CallbackBase: api.URL, CallbackSecret: "s3cret"})
 	NewHandler(client, func(*http.Request) bool { return true }, "b", nil, pool).
 		WithControl(ctl, func(*http.Request) bool { return true }).Routes(r)
 	return ctl, fake, api.URL, pool
@@ -124,7 +125,7 @@ func TestControlJobExpires(t *testing.T) {
 // A settings write records the values before and after.
 func TestSettingsWriteIsAudited(t *testing.T) {
 	_, fake, api, pool := controlDB(t)
-	body := strings.NewReader(`{"actor":"test:u1","settings":{"JTBASE":{"gpsinterval1":"10"}}}`)
+	body := strings.NewReader(`{"actor":"test:u1","settings":{"SPEED":{"harshbraking":{"limit":12}}}}`)
 	req, _ := http.NewRequest(http.MethodPut, api+"/v1/dashcams/TCAM1/settings", body)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -136,16 +137,16 @@ func TestSettingsWriteIsAudited(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !got.Applied {
 		t.Fatalf("code %d %+v", resp.StatusCode, got)
 	}
-	if v, _ := fake.Setting("TCAM1", "JTBASE", "gpsinterval1"); v != "10" {
-		t.Fatalf("camera holds %v", v)
+	if v, _ := fake.Setting("TCAM1", "SPEED", "harshbraking"); fmt.Sprint(v) != "map[enable:1 limit:12]" {
+		t.Fatalf("camera holds %v; want limit 12 and enable kept", v)
 	}
 	var before, after string
 	if err := pool.QueryRow(context.Background(), `
-SELECT before->'JTBASE'->>'gpsinterval1', result->'JTBASE'->>'gpsinterval1'
+SELECT before->'SPEED'->'harshbraking'->>'limit', result->'SPEED'->'harshbraking'->>'limit'
 FROM dashcam_commands WHERE device_id = 'TCAM1' AND kind = 'settings' AND actor = 'test:u1'`).Scan(&before, &after); err != nil {
 		t.Fatal(err)
 	}
-	if before != "30" || after != "10" {
+	if before != "10" || after != "12" {
 		t.Fatalf("audit before %s after %s", before, after)
 	}
 }

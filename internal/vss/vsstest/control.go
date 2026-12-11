@@ -61,13 +61,15 @@ func (f *Fake) record(c Command) {
 	f.mu.Unlock()
 }
 
-// segment returns a camera's segment, seeding the two the PDF shows.
+// segment returns a camera's segment, seeding the two the PDF shows and a
+// cut-down SPEED as an MC30-01 reports it.
 // Caller holds f.mu.
 func (f *Fake) segment(device, name string) map[string]any {
 	if f.settings[device] == nil {
 		f.settings[device] = map[string]map[string]any{
 			"VERSIONINFO": {"app": "T23110101.1550", "hardware": "81"},
 			"JTBASE":      {"gpsinterval1": "30", "ttsControl": "0"},
+			"SPEED":       {"unit": "0", "pulse": "3600", "harshbraking": map[string]any{"enable": "1", "limit": "10"}},
 		}
 	}
 	seg := f.settings[device][name]

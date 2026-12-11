@@ -83,12 +83,12 @@ func TestReadSettingsWithoutDatabase(t *testing.T) {
 }
 
 func TestSettingsWriteGuards(t *testing.T) {
-	_, fake, r := controlHandler(t, "JTBASE")
+	_, fake, r := controlHandler(t, "SPEED")
 	body := PutSettingsRequest{Actor: "fms:user:1", Settings: map[string]map[string]any{"NETWORK": {"apn": "x"}}}
 	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
 		t.Fatalf("segment outside VSS_SETTINGS_WRITABLE: code %d body %s", rec.Code, rec.Body)
 	}
-	body.Settings = map[string]map[string]any{"JTBASE": {"gpsinterval1": "10"}}
+	body.Settings = map[string]map[string]any{"SPEED": {"pulse": "3000"}}
 	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no database: code %d; a write must not go out unrecorded", rec.Code)
 	}
@@ -100,6 +100,25 @@ func TestSettingsWriteGuards(t *testing.T) {
 	_, _, r = controlHandler(t)
 	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
 		t.Fatalf("empty VSS_SETTINGS_WRITABLE: code %d", rec.Code)
+	}
+}
+
+// Segments that can cut a camera off from VSS are refused even with "*", in
+// any letter case, and as a queued job too.
+func TestNeverWritableSegments(t *testing.T) {
+	_, fake, r := controlHandler(t, "*", "SERVER")
+	for _, seg := range []string{"SERVER", "DIALUP", "JTBASE", "UPGRADE", "WIFI", "POWER", "server", " Dialup "} {
+		body := PutSettingsRequest{Actor: "fms:user:1", Settings: map[string]map[string]any{seg: {"x": "1"}}}
+		if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
+			t.Errorf("%q: code %d; want 403", seg, rec.Code)
+		}
+		job := ControlJobRequest{Actor: "fms:user:1", Kind: KindSettings, DeviceIDs: []string{"CAM1"}, Payload: Payload{Settings: map[string]map[string]any{seg: {"x": "1"}}}}
+		if rec := call(t, r, http.MethodPost, "/v1/dashcams/control-jobs", job); rec.Code != http.StatusForbidden {
+			t.Errorf("%q as a job: code %d; want 403", seg, rec.Code)
+		}
+	}
+	if len(fake.Commands()) != 0 {
+		t.Fatalf("nothing may reach the camera: %+v", fake.Commands())
 	}
 }
 
