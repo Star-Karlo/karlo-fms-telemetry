@@ -1,0 +1,179 @@
+package dashcam
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/karlo/fms/internal/vss"
+	"github.com/karlo/fms/internal/vss/vsstest"
+)
+
+// controlDB wires control to a database with migration 0028 and to the fake
+// platform, serving the endpoints on a real listener so the fake's voice
+// delivery reports can reach them. Skips without TEST_DATABASE_URL.
+func controlDB(t *testing.T) (*Control, *vsstest.Fake, string, *pgxpool.Pool) {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("set TEST_DATABASE_URL to run")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	clean := func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM dashcam_control_jobs WHERE actor LIKE 'test:%'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM dashcam_commands WHERE actor LIKE 'test:%'`)
+	}
+	clean()
+	t.Cleanup(clean)
+
+	fake := vsstest.New("TCAM1", "TCAM2")
+	vsrv := httptest.NewServer(fake.Handler())
+	t.Cleanup(vsrv.Close)
+	client := vss.New(vss.Config{BaseURL: vsrv.URL, Username: "u", Password: "p"})
+
+	r := chi.NewRouter()
+	api := httptest.NewServer(r)
+	t.Cleanup(api.Close)
+	ctl := NewControl(client, pool, ControlConfig{Writable: []string{"JTBASE"}, CallbackBase: api.URL, CallbackSecret: "s3cret"})
+	NewHandler(client, func(*http.Request) bool { return true }, "b", nil, pool).
+		WithControl(ctl, func(*http.Request) bool { return true }).Routes(r)
+	return ctl, fake, api.URL, pool
+}
+
+func targetStatus(t *testing.T, pool *pgxpool.Pool, jobID, device string) (string, int) {
+	t.Helper()
+	var s string
+	var n int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT status, attempts FROM dashcam_control_targets WHERE job_id = $1 AND device_id = $2`, jobID, device).Scan(&s, &n); err != nil {
+		t.Fatalf("target %s/%s: %v", jobID, device, err)
+	}
+	return s, n
+}
+
+// A text job waits for the offline camera, and offline time does not use up
+// its attempts.
+func TestControlJobWaitsForOfflineCamera(t *testing.T) {
+	ctl, fake, _, pool := controlDB(t)
+	ctx := context.Background()
+	fake.SetOffline("TCAM2", true)
+
+	id, err := ctl.createJob(ctx, KindText, Payload{Content: "Istirahat", Speak: true}, "test:u1", []string{"TCAM1", "TCAM2"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.tick(ctx)
+	if s, _ := targetStatus(t, pool, id, "TCAM1"); s != statusDone {
+		t.Fatalf("online camera: %s", s)
+	}
+	if s, n := targetStatus(t, pool, id, "TCAM2"); s != statusPending || n != 0 {
+		t.Fatalf("offline camera: %s after %d attempts; want pending, 0", s, n)
+	}
+
+	ctl.tick(ctx) // still offline: not even tried
+	fake.SetOffline("TCAM2", false)
+	ctl.tick(ctx)
+	if s, n := targetStatus(t, pool, id, "TCAM2"); s != statusDone || n != 1 {
+		t.Fatalf("camera back online: %s after %d attempts", s, n)
+	}
+	texts := 0
+	for _, c := range fake.Commands() {
+		if c.Kind == "text" && c.Detail == "2:Istirahat" {
+			texts++
+		}
+	}
+	if texts != 2 {
+		t.Fatalf("each camera gets the text once; got %d sends", texts)
+	}
+	var logged int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM dashcam_commands WHERE job_id = $1 AND outcome = 'ok'`, id).Scan(&logged)
+	if logged != 2 {
+		t.Fatalf("audit rows ok = %d", logged)
+	}
+}
+
+// A job whose camera never comes online expires.
+func TestControlJobExpires(t *testing.T) {
+	ctl, fake, _, pool := controlDB(t)
+	ctx := context.Background()
+	fake.SetOffline("TCAM1", true)
+	id, err := ctl.createJob(ctx, KindText, Payload{Content: "x"}, "test:u1", []string{"TCAM1"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = pool.Exec(ctx, `UPDATE dashcam_control_jobs SET expires_at = now() - interval '1 second' WHERE id = $1`, id)
+	ctl.tick(ctx)
+	if s, _ := targetStatus(t, pool, id, "TCAM1"); s != statusExpired {
+		t.Fatalf("status %s", s)
+	}
+}
+
+// A settings write records the values before and after.
+func TestSettingsWriteIsAudited(t *testing.T) {
+	_, fake, api, pool := controlDB(t)
+	body := strings.NewReader(`{"actor":"test:u1","settings":{"JTBASE":{"gpsinterval1":"10"}}}`)
+	req, _ := http.NewRequest(http.MethodPut, api+"/v1/dashcams/TCAM1/settings", body)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got PutSettingsResponse
+	_ = json.NewDecoder(resp.Body).Decode(&got)
+	if resp.StatusCode != http.StatusOK || !got.Applied {
+		t.Fatalf("code %d %+v", resp.StatusCode, got)
+	}
+	if v, _ := fake.Setting("TCAM1", "JTBASE", "gpsinterval1"); v != "10" {
+		t.Fatalf("camera holds %v", v)
+	}
+	var before, after string
+	if err := pool.QueryRow(context.Background(), `
+SELECT before->'JTBASE'->>'gpsinterval1', result->'JTBASE'->>'gpsinterval1'
+FROM dashcam_commands WHERE device_id = 'TCAM1' AND kind = 'settings' AND actor = 'test:u1'`).Scan(&before, &after); err != nil {
+		t.Fatal(err)
+	}
+	if before != "30" || after != "10" {
+		t.Fatalf("audit before %s after %s", before, after)
+	}
+}
+
+// Voice: upload, deliver through a job, and the delivery report finishes it.
+func TestVoiceDeliveryFinishesOnReport(t *testing.T) {
+	ctl, _, api, pool := controlDB(t)
+	ctx := context.Background()
+	if err := ctl.vss.AddVoiceFile(ctx, "kvtest", "safety", ctl.callbackURL(), "safety.tar", []byte("tar")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(ctl.callbackURL(), api) {
+		t.Fatalf("callback %s", ctl.callbackURL())
+	}
+	id, err := ctl.createJob(ctx, KindVoiceIssue, Payload{VoicePackageNo: "kvtest"}, "test:u1", []string{"TCAM1"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.tick(ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		s, _ := targetStatus(t, pool, id, "TCAM1")
+		if s == statusDone {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status %s; the fake's delivery report never finished it", s)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

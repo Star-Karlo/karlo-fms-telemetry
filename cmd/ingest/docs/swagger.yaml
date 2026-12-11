@@ -64,6 +64,115 @@ definitions:
       stop:
         type: string
     type: object
+  dashcam.CommandDTO:
+    properties:
+      actor:
+        type: string
+      at:
+        type: string
+      before:
+        type: object
+      error:
+        type: string
+      id:
+        type: integer
+      job_id:
+        type: string
+      kind:
+        type: string
+      outcome:
+        description: ok | offline | failed
+        type: string
+      request:
+        type: object
+      result:
+        type: object
+    type: object
+  dashcam.ControlJob:
+    properties:
+      actor:
+        type: string
+      counts:
+        additionalProperties:
+          type: integer
+        description: Cameras per status.
+        type: object
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      payload:
+        type: object
+      targets:
+        items:
+          $ref: '#/definitions/dashcam.ControlTarget'
+        type: array
+    type: object
+  dashcam.ControlJobAccepted:
+    properties:
+      cameras:
+        type: integer
+      job_id:
+        type: string
+    type: object
+  dashcam.ControlJobRequest:
+    properties:
+      actor:
+        example: fms:user:42
+        type: string
+      content:
+        description: 'text: the message, and whether the camera speaks it (else shows
+          it).'
+        type: string
+      device_ids:
+        items:
+          type: string
+        type: array
+      expires_in_minutes:
+        description: How long to wait for offline cameras; default 1440 (24 h), max
+          10080 (7 days).
+        type: integer
+      kind:
+        description: settings | text | voice_issue | voice_play
+        example: text
+        type: string
+      pcm_no:
+        description: 'voice_play: the PCM file on the camera to play.'
+        type: string
+      settings:
+        additionalProperties:
+          additionalProperties: {}
+          type: object
+        description: 'settings: segment -> field -> value, e.g. {"JTBASE":{"gpsinterval1":"10"}}.'
+        type: object
+      speak:
+        type: boolean
+      voice_package_no:
+        description: 'voice_issue: the voice package (from POST /v1/dashcams/voice-files)
+          to deliver.'
+        type: string
+    type: object
+  dashcam.ControlTarget:
+    properties:
+      attempts:
+        type: integer
+      device_id:
+        type: string
+      last_error:
+        type: string
+      result:
+        type: object
+      status:
+        description: pending (waiting for the camera) | sending | delivering (voice
+          on its way) | done | failed | expired
+        type: string
+      updated_at:
+        type: string
+    type: object
   dashcam.DownloadRequest:
     properties:
       alarm_id:
@@ -134,6 +243,59 @@ definitions:
       supply_volts:
         type: number
     type: object
+  dashcam.PutSettingsRequest:
+    properties:
+      actor:
+        example: fms:user:42
+        type: string
+      settings:
+        description: Segment -> field -> value. Only the fields given are changed.
+        type: object
+    type: object
+  dashcam.PutSettingsResponse:
+    properties:
+      after:
+        type: object
+      applied:
+        type: boolean
+      before:
+        type: object
+      device_id:
+        type: string
+      offline:
+        description: 'Offline: the camera is not connected to VSS; nothing was changed.'
+        type: boolean
+    type: object
+  dashcam.SettingsResponse:
+    properties:
+      device_id:
+        type: string
+      offline:
+        description: 'Offline: the camera is not connected to VSS; nothing was read.'
+        type: boolean
+      settings:
+        type: object
+    type: object
+  dashcam.TextRequest:
+    properties:
+      actor:
+        example: fms:user:42
+        type: string
+      content:
+        example: Mohon istirahat di rest area berikutnya
+        type: string
+      speak:
+        description: 'Speak: the camera reads it aloud. false: shown on the camera''s
+          screen.'
+        type: boolean
+    type: object
+  dashcam.TextResponse:
+    properties:
+      offline:
+        type: boolean
+      sent:
+        type: boolean
+    type: object
   dashcam.TrackPoint:
     properties:
       lat:
@@ -141,6 +303,31 @@ definitions:
       lon:
         type: number
       time:
+        type: string
+    type: object
+  dashcam.VoiceFileDTO:
+    properties:
+      file_name:
+        type: string
+      name:
+        type: string
+      size_bytes:
+        type: integer
+      uploaded_at:
+        type: string
+      uploaded_by:
+        type: string
+      voice_package_no:
+        type: string
+    type: object
+  dashcam.VoiceUploaded:
+    properties:
+      voice_package_no:
+        type: string
+    type: object
+  dashcam.linkResponse:
+    properties:
+      url:
         type: string
     type: object
   ingest.GenericReading:
@@ -524,6 +711,42 @@ paths:
       summary: List dashcam devices and their online state
       tags:
       - dashcams
+  /v1/dashcams/{deviceId}/commands:
+    get:
+      description: Every command sent to the camera through this service (settings
+        read and written, texts, voice) and every listen or intercom link minted,
+        with who asked and the outcome. Newest first.
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: max rows (default 100, max 1000)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dashcam.CommandDTO'
+            type: array
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: A camera's command log
+      tags:
+      - dashcam control
   /v1/dashcams/{deviceId}/download:
     post:
       consumes:
@@ -588,6 +811,82 @@ paths:
       summary: A device's alarm evidence clips for a date
       tags:
       - dashcams
+  /v1/dashcams/{deviceId}/intercom:
+    get:
+      description: 'Mints the VSS intercom page (dialog.html) for the browser to open
+        in a frame with microphone permission (allow="microphone"). The page needs
+        https on port 36301 of the public VSS host. The VSS token travels in the URL:
+        open it at once, do not store it. One talker per camera at a time. Logged
+        in the camera''s command log.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: query
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.linkResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Two-way voice page for one camera
+      tags:
+      - dashcam control
+  /v1/dashcams/{deviceId}/listen:
+    get:
+      description: 'Mints the VSS listen page (RealListen.html): the cabin audio of
+        one channel, no talking back. The VSS token travels in the URL: open it at
+        once, do not store it. Logged in the camera''s command log.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: channel, from 1 (default 1)
+        in: query
+        name: channel
+        type: integer
+      - description: who asked, e.g. fms:user:42
+        in: query
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.linkResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Listen-only page for one camera channel
+      tags:
+      - dashcam control
   /v1/dashcams/{deviceId}/live:
     get:
       parameters:
@@ -678,6 +977,163 @@ paths:
       summary: A camera's OBD (vehicle data) snapshots
       tags:
       - dashcams
+  /v1/dashcams/{deviceId}/settings:
+    get:
+      description: 'Reads whole settings segments from the camera, live, through VSS
+        (getVehicleSetting). Segment names (e.g. VERSIONINFO, JTBASE) are defined
+        in Howen''s Device Parameter Description Document; VSS cannot list them. The
+        camera must be online: an offline camera answers offline=true. Logged in the
+        camera''s command log.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: comma-separated segment names, e.g. VERSIONINFO,JTBASE
+        in: query
+        name: segments
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: query
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.SettingsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Read a camera's settings
+      tags:
+      - dashcam control
+    put:
+      consumes:
+      - application/json
+      description: 'Reads the segments, lays the given fields over them and writes
+        the WHOLE segments back (apiVehicleSetting), and returns the camera''s values
+        before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written
+        (403 otherwise). The camera must be online: an offline camera answers applied=false,
+        offline=true — use a control job to wait for it. Logged in the camera''s command
+        log with the before and after values.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: segments and fields to change
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dashcam.PutSettingsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.PutSettingsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Change a camera's settings now
+      tags:
+      - dashcam control
+  /v1/dashcams/{deviceId}/text:
+    post:
+      consumes:
+      - application/json
+      description: 'Shows the text on the camera''s screen, or with speak=true has
+        the camera read it aloud (text-to-speech). The camera must be online: an offline
+        camera answers sent=false, offline=true — use a control job to wait for it.
+        At most 500 characters.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: the text
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dashcam.TextRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.TextResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Send a text to one camera now
+      tags:
+      - dashcam control
   /v1/dashcams/{deviceId}/track:
     get:
       description: |-
@@ -803,6 +1259,89 @@ paths:
       summary: Dashcam alarms since an id (for FMS to poll)
       tags:
       - dashcams
+  /v1/dashcams/control-jobs:
+    post:
+      consumes:
+      - application/json
+      description: Queues the command for every camera listed. Each camera gets it
+        when it is online (checked every 30 s); a refusal is retried up to 3 times;
+        a camera still offline when the job expires is marked expired. kind=settings
+        takes settings (segments must be in VSS_SETTINGS_WRITABLE); kind=text takes
+        content and speak; kind=voice_issue takes voice_package_no and delivers that
+        package to each camera, finishing when VSS reports delivery; kind=voice_play
+        takes pcm_no and has each camera play a PCM file it already holds. Poll GET
+        /v1/dashcams/control-jobs/{jobId}.
+      parameters:
+      - description: the command and the cameras
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dashcam.ControlJobRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/dashcam.ControlJobAccepted'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Send one command to many cameras (queued)
+      tags:
+      - dashcam control
+  /v1/dashcams/control-jobs/{jobId}:
+    get:
+      parameters:
+      - description: job id
+        in: path
+        name: jobId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.ControlJob'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: A control job and each camera's state
+      tags:
+      - dashcam control
   /v1/dashcams/downloads/{jobId}:
     get:
       parameters:
@@ -832,6 +1371,101 @@ paths:
       summary: Poll a download job
       tags:
       - dashcams
+  /v1/dashcams/voice-files:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dashcam.VoiceFileDTO'
+            type: array
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Voice packages stored on VSS
+      tags:
+      - dashcam control
+    post:
+      consumes:
+      - multipart/form-data
+      description: Stores a .tar of PCM voice files on VSS. Deliver it to cameras
+        with a voice_issue control job, then play a file from it with voice_play.
+        At most 20 MB.
+      parameters:
+      - description: the voice package (.tar)
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: a name people will recognise
+        in: formData
+        name: name
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: formData
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dashcam.VoiceUploaded'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Upload a voice package to VSS
+      tags:
+      - dashcam control
+  /v1/dashcams/voice-files/{packageNo}:
+    delete:
+      parameters:
+      - description: voice package number
+        in: path
+        name: packageNo
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Delete a voice package from VSS
+      tags:
+      - dashcam control
   /v1/driving-events:
     get:
       description: Harsh accel/brake/corner events from Teltonika trackers, id-ascending.

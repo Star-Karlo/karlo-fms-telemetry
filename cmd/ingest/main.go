@@ -132,7 +132,18 @@ func main() {
 	})
 	videoBucket := env("VIDEO_S3_BUCKET", env("S3_BUCKET", "karlo-fms-cold-storage"))
 	videoBuckets := strings.Split(env("VIDEO_S3_BUCKETS", ""), ",")
-	dashcam.NewHandler(vssClient, h.AuthorizedRead, videoBucket, videoBuckets, pool).Routes(r)
+	// Commands to cameras: settings, text, voice, intercom (dashcam/control.go).
+	// VSS_SETTINGS_WRITABLE lists the settings segments a write may touch
+	// ("*" = any); empty = settings are read-only. VSS_CALLBACK_BASE_URL +
+	// VSS_CALLBACK_SECRET form the URL VSS posts voice delivery reports to.
+	control := dashcam.NewControl(vssClient, pool, dashcam.ControlConfig{
+		Writable:       strings.Split(env("VSS_SETTINGS_WRITABLE", ""), ","),
+		CallbackBase:   env("VSS_CALLBACK_BASE_URL", ""),
+		CallbackSecret: env("VSS_CALLBACK_SECRET", ""),
+	})
+	dashcam.NewHandler(vssClient, h.AuthorizedRead, videoBucket, videoBuckets, pool).
+		WithControl(control, h.AuthorizedControl).Routes(r)
+	go control.Run(ctx)
 
 	// Coverage/terrain spatial grid: nightly rollup of signal + ruggedness, plus
 	// the read endpoint. Seeds the hot window on startup, then rolls up daily.

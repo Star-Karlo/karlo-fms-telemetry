@@ -1,0 +1,180 @@
+package dashcam
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/karlo/fms/internal/vss"
+	"github.com/karlo/fms/internal/vss/vsstest"
+)
+
+// controlHandler wires the control endpoints to the fake platform, without a
+// database unless one is given. Control auth accepts only "Bearer svc".
+func controlHandler(t *testing.T, writable ...string) (*Handler, *vsstest.Fake, http.Handler) {
+	t.Helper()
+	fake := vsstest.New("CAM1", "CAM2")
+	srv := httptest.NewServer(fake.Handler())
+	t.Cleanup(srv.Close)
+	client := vss.New(vss.Config{BaseURL: srv.URL, Username: "u", Password: "p", PublicURL: "https://vss-web.karlo.id"})
+	h := NewHandler(client, func(*http.Request) bool { return true }, "b", nil, nil).
+		WithControl(NewControl(client, nil, ControlConfig{Writable: writable}), func(r *http.Request) bool {
+			return r.Header.Get("Authorization") == "Bearer svc"
+		})
+	r := chi.NewRouter()
+	h.Routes(r)
+	return h, fake, r
+}
+
+func call(t *testing.T, r http.Handler, method, target string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var rd *bytes.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		rd = bytes.NewReader(raw)
+	} else {
+		rd = bytes.NewReader(nil)
+	}
+	req := httptest.NewRequest(method, target, rd)
+	req.Header.Set("Authorization", "Bearer svc")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestControlNeedsServiceCredentials(t *testing.T) {
+	_, _, r := controlHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/v1/dashcams/CAM1/intercom?actor=a", nil)
+	req.Header.Set("X-Ingest-Key", "whatever-the-read-check-accepts")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("code = %d; the read credential must not open control", rec.Code)
+	}
+}
+
+func TestReadSettingsWithoutDatabase(t *testing.T) {
+	_, fake, r := controlHandler(t)
+	rec := call(t, r, http.MethodGet, "/v1/dashcams/CAM1/settings?segments=JTBASE,VERSIONINFO&actor=fms:user:1", nil)
+	var got SettingsResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if rec.Code != http.StatusOK || got.Offline || len(got.Settings) != 2 {
+		t.Fatalf("code %d body %s", rec.Code, rec.Body)
+	}
+
+	fake.SetOffline("CAM1", true)
+	rec = call(t, r, http.MethodGet, "/v1/dashcams/CAM1/settings?segments=JTBASE&actor=fms:user:1", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if rec.Code != http.StatusOK || !got.Offline {
+		t.Fatalf("offline camera: code %d body %s", rec.Code, rec.Body)
+	}
+
+	if rec := call(t, r, http.MethodGet, "/v1/dashcams/CAM1/settings?actor=fms:user:1", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no segments: code %d", rec.Code)
+	}
+	if rec := call(t, r, http.MethodGet, "/v1/dashcams/CAM1/settings?segments=JTBASE", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no actor: code %d", rec.Code)
+	}
+}
+
+func TestSettingsWriteGuards(t *testing.T) {
+	_, fake, r := controlHandler(t, "JTBASE")
+	body := PutSettingsRequest{Actor: "fms:user:1", Settings: map[string]map[string]any{"NETWORK": {"apn": "x"}}}
+	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
+		t.Fatalf("segment outside VSS_SETTINGS_WRITABLE: code %d body %s", rec.Code, rec.Body)
+	}
+	body.Settings = map[string]map[string]any{"JTBASE": {"gpsinterval1": "10"}}
+	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no database: code %d; a write must not go out unrecorded", rec.Code)
+	}
+	if len(fake.Commands()) != 0 {
+		t.Fatalf("nothing may reach the camera: %+v", fake.Commands())
+	}
+
+	// Nothing writable by default.
+	_, _, r = controlHandler(t)
+	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
+		t.Fatalf("empty VSS_SETTINGS_WRITABLE: code %d", rec.Code)
+	}
+}
+
+func TestTextAndJobValidation(t *testing.T) {
+	_, _, r := controlHandler(t, "*")
+	long := strings.Repeat("a", maxTextRunes+1)
+	if rec := call(t, r, http.MethodPost, "/v1/dashcams/CAM1/text", TextRequest{Actor: "a", Content: long}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("long text: code %d", rec.Code)
+	}
+	if rec := call(t, r, http.MethodPost, "/v1/dashcams/CAM1/text", TextRequest{Actor: "a", Content: "  "}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty text: code %d", rec.Code)
+	}
+	for name, req := range map[string]ControlJobRequest{
+		"unknown kind":    {Kind: "restart", Actor: "a", DeviceIDs: []string{"CAM1"}},
+		"no cameras":      {Kind: KindText, Actor: "a", Payload: Payload{Content: "hi"}},
+		"no package":      {Kind: KindVoiceIssue, Actor: "a", DeviceIDs: []string{"CAM1"}},
+		"no pcm":          {Kind: KindVoicePlay, Actor: "a", DeviceIDs: []string{"CAM1"}},
+		"no actor":        {Kind: KindText, DeviceIDs: []string{"CAM1"}, Payload: Payload{Content: "hi"}},
+		"empty settings":  {Kind: KindSettings, Actor: "a", DeviceIDs: []string{"CAM1"}},
+		"blank device id": {Kind: KindText, Actor: "a", DeviceIDs: []string{" "}, Payload: Payload{Content: "hi"}},
+	} {
+		if rec := call(t, r, http.MethodPost, "/v1/dashcams/control-jobs", req); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: code %d body %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestIntercomAndListenLinks(t *testing.T) {
+	_, _, r := controlHandler(t)
+	rec := call(t, r, http.MethodGet, "/v1/dashcams/CAM1/intercom?actor=fms:user:1", nil)
+	var link linkResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &link)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(link.URL, "https://vss-web.karlo.id:36301/vss/apiPage/dialog.html?") {
+		t.Fatalf("intercom: code %d body %s", rec.Code, rec.Body)
+	}
+	rec = call(t, r, http.MethodGet, "/v1/dashcams/CAM1/listen?channel=2&actor=fms:user:1", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &link)
+	if rec.Code != http.StatusOK || !strings.Contains(link.URL, "RealListen.html") || !strings.Contains(link.URL, "chs=2") {
+		t.Fatalf("listen: code %d body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestVoiceReportNeedsTheSecret(t *testing.T) {
+	_, _, r := controlHandler(t)
+	// No secret configured: the route answers 404 to everyone.
+	req := httptest.NewRequest(http.MethodPost, "/v1/dashcams/voice-report/guess", strings.NewReader(`{"sessionID":"s"}`))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("code %d", rec.Code)
+	}
+}
+
+func TestControlRoutesOffByDefault(t *testing.T) {
+	h := NewHandler(vss.New(vss.Config{}), func(*http.Request) bool { return true }, "b", nil, nil)
+	r := chi.NewRouter()
+	h.Routes(r)
+	req := httptest.NewRequest(http.MethodGet, "/v1/dashcams/CAM1/intercom?actor=a", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("code %d; control must not be mounted without WithControl", rec.Code)
+	}
+}
+
+func TestMergeSettingsSendsWholeSegments(t *testing.T) {
+	before := map[string]json.RawMessage{"JTBASE": json.RawMessage(`{"gpsinterval1":"30","ttsControl":"0"}`)}
+	got, err := mergeSettings(before, map[string]map[string]any{"JTBASE": {"gpsinterval1": "10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["JTBASE"]["gpsinterval1"] != "10" || got["JTBASE"]["ttsControl"] != "0" {
+		t.Fatalf("merged = %v; want the change plus every untouched field", got)
+	}
+	if _, err := mergeSettings(before, map[string]map[string]any{"UNKNOWN": {"x": "1"}}); err == nil {
+		t.Fatal("a segment the camera returned nothing for must be refused")
+	}
+}

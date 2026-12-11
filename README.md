@@ -119,9 +119,10 @@ Env: `DATABASE_URL`, `REDIS_ADDR`, `GEOCODE_ADDR`, `GEOHASH_PRECISION` (7),
 
 ### Dashcam clips (ingest, `/v1/dashcams/...`)
 
-The ingest service fronts the Howen VSS camera platform and copies clips to S3.
-Production uses Gtrack's server (`https://vss.gtrack.co.id`); Karlo's own server
-is `vss.karlo.id`. Which one is only these settings.
+The ingest service fronts the Howen VSS camera platform, copies clips to S3, and
+sends commands to the cameras. Production has used Karlo's own server
+(`https://vss-web.karlo.id`) since 2026-12-05; Gtrack's (`https://vss.gtrack.co.id`)
+is the rollback. Which one is only these settings.
 
 | Env | Default | Purpose |
 |---|---|---|
@@ -129,6 +130,8 @@ is `vss.karlo.id`. Which one is only these settings.
 | `VSS_PUBLIC_URL` | `$VSS_BASE_URL` | Root the browser loads the live and playback pages from. Set it when `VSS_BASE_URL` is a private address. Must be `https`, with a valid certificate on port 443 and on 36301, where the player opens its `wss://` video stream. |
 | `VSS_PLAYER_USERNAME`, `VSS_PLAYER_PASSWORD` | empty (main login is used) | A view-only camera platform user whose token goes into the live and playback links. The browser can read that token, and the main login's token can also cut a truck's fuel and power. Set both or neither. |
 | `VSS_ALARM_PUSH` | off | `true` adds the push WebSocket next to the 90-second evidence poller, so alarms arrive within seconds. Gtrack's server rejects the handshake. Before turning it on anywhere, check on one real event that the push `alarmID` equals the poller's `alarmGuid`; if they differ, every alarm is stored twice. |
+| `VSS_SETTINGS_WRITABLE` | empty (settings are read-only) | Comma-separated settings segments a write may change, or `*` for any. See "Commands to the cameras" below. |
+| `VSS_CALLBACK_BASE_URL`, `VSS_CALLBACK_SECRET` | empty | This service's public root as VSS reaches it (`https://fms-tracking.karlo.id`) and a random secret. Together they form the URL VSS posts voice delivery reports to. Without them a voice delivery counts as done when VSS accepts it, unconfirmed. |
 | `VIDEO_S3_BUCKET` | `$S3_BUCKET`, else `karlo-fms-cold-storage` | Default bucket for clips |
 | `VIDEO_S3_BUCKETS` | empty | Comma-separated extra buckets a download may name (a customer's own bucket, e.g. `sibasuryastorage`). Any other bucket gets 400. |
 
@@ -148,6 +151,54 @@ gives the latest). Fields the truck's ECU does not send read 0. `fuel_rate`,
 `instant_fuel` and `mileage_total` are in the device's units, not yet confirmed.
 On RDS the table is created with `telmigrate dashcamobd`. Until that has run,
 the service logs one line and retries every 10 minutes, so no restart is needed.
+
+**Commands to the cameras** (`internal/dashcam/control.go`). These endpoints
+accept only the shared service key (`X-Ingest-Key`, the one fms-backend sends)
+or a platform service token. A tracker's own ingest key is refused. Every call
+names an `actor` (who asked, e.g. `fms:user:42`). FMS or Kila decides who may
+control which camera before it calls; this service records the actor.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /v1/dashcams/{id}/settings?segments=A,B&actor=` | Reads whole settings segments from the camera, live |
+| `PUT /v1/dashcams/{id}/settings` | Writes fields, returns the values before and after |
+| `POST /v1/dashcams/{id}/text` | Shows a text on the camera's screen, or reads it aloud (`speak: true`) |
+| `GET /v1/dashcams/{id}/intercom?actor=` | Two-way voice page (`dialog.html`, https on port 36301) |
+| `GET /v1/dashcams/{id}/listen?channel=&actor=` | Listen-only page (`RealListen.html`) |
+| `POST /v1/dashcams/control-jobs` | One command (settings, text, voice delivery, voice playback) to up to 1,000 cameras, queued |
+| `GET /v1/dashcams/control-jobs/{jobId}` | Each camera's state in a job |
+| `GET`, `POST /v1/dashcams/voice-files`, `DELETE /v1/dashcams/voice-files/{no}` | Voice packages (`.tar` of PCM files) on VSS |
+| `GET /v1/dashcams/{id}/commands` | The camera's command log |
+
+- **The camera must be online.** A direct call to an offline camera answers
+  `offline: true` and changes nothing. A control job waits: every 30 s the
+  runner sends to each waiting camera that is online, retries a refusal up to
+  3 times (offline time does not count), and marks a camera still offline when
+  the job expires (default 24 h, at most 7 days) as `expired`.
+- **Settings segment names** (`VERSIONINFO`, `JTBASE`, ...) come from Howen's
+  "Device Parameter Description Document". VSS cannot list them. A write may
+  touch only segments in `VSS_SETTINGS_WRITABLE`. Every write reads the
+  segments first, lays the requested fields over them and sends the whole
+  segments back (the API never says a partial segment is safe), and the log
+  keeps the old values. A segment the camera returns nothing for is not written. Some segments (the center
+  server address, the network/APN) can cut a camera off from VSS for good, and
+  undoing that takes a truck visit. List segments one by one once their meaning
+  is known; avoid `*` in production.
+- **Not offered:** restart, factory reset, fuel cut and power cut.
+- **Voice:** upload a package, deliver it with a `voice_issue` job (done when VSS
+  posts its delivery report to `/v1/dashcams/voice-report/{VSS_CALLBACK_SECRET}`),
+  then play a file from it with a `voice_play` job. Live speech to many cameras
+  at once exists only in the VSS web screen.
+- **Intercom and listen links** carry a VSS token, like the live links: open them
+  at once, never store them. With a player user configured, that VSS user needs
+  the intercom right.
+- Every command sent, and every link minted, goes to `dashcam_commands`. Writes
+  refuse to run without the database (503), so nothing reaches a camera
+  unrecorded. On RDS the tables are created with `telmigrate dashcamcontrol`.
+- Production's control settings are set with `scripts/set-vss-control.sh`
+  (`WRITABLE=SEG1,SEG2` to allow settings writes, `DRY_RUN=1` to preview). It
+  creates the callback secret in SSM `/karlo-fms/vss-callback-secret` the first
+  time, then copies the running task definition like `switch-vss.sh`.
 
 **Local loop without the real camera platform** (its logins are rate-limited and
 shared with production):
