@@ -39,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -269,12 +270,66 @@ func mergeSettings(before map[string]json.RawMessage, changes map[string]map[str
 		if len(cur) == 0 {
 			return nil, fmt.Errorf("the camera returned no fields for segment %s; not writing it blind", seg)
 		}
-		for k, v := range fields {
-			cur[k] = v
+		if err := mergeInto(cur, fields, seg); err != nil {
+			return nil, err
 		}
 		out[seg] = cur
 	}
 	return out, nil
+}
+
+// mergeInto lays change over cur in place. It goes down into groups, so a
+// change to DMS.smoke_alarm.delay keeps every other smoke_alarm field: the
+// DMS and ADAS segments hold one group per alarm. It refuses a field the
+// camera did not report (the camera's own names have typos such as
+// close_eys_alarm, and a misspelt field would be sent and ignored without a
+// word), a value where the camera has a group and a group where it has a
+// value. A number for a field the camera reports as text is sent as text, as
+// the camera reports it; true/false for such a field is refused, because the
+// camera writes switches as "0"/"1".
+func mergeInto(cur, change map[string]any, path string) error {
+	for k, v := range change {
+		p := path + "." + k
+		old, ok := cur[k]
+		if !ok {
+			return fmt.Errorf("the camera has no field %s; check the name against a settings read", p)
+		}
+		oldGroup, oldIsGroup := old.(map[string]any)
+		newGroup, newIsGroup := v.(map[string]any)
+		switch {
+		case oldIsGroup && newIsGroup:
+			if err := mergeInto(oldGroup, newGroup, p); err != nil {
+				return err
+			}
+		case oldIsGroup:
+			return fmt.Errorf("%s is a group of fields on the camera; send the fields inside it", p)
+		case newIsGroup:
+			return fmt.Errorf("%s is a single value on the camera, not a group", p)
+		default:
+			val, err := asCameraValue(old, v, p)
+			if err != nil {
+				return err
+			}
+			cur[k] = val
+		}
+	}
+	return nil
+}
+
+// asCameraValue sends v the way the camera reported the field it replaces.
+func asCameraValue(old, v any, path string) (any, error) {
+	if _, text := old.(string); !text {
+		return v, nil
+	}
+	switch n := v.(type) {
+	case float64:
+		return strconv.FormatFloat(n, 'f', -1, 64), nil
+	case json.Number:
+		return n.String(), nil
+	case bool:
+		return nil, fmt.Errorf("%s: send \"1\" or \"0\", as the camera reports it, not true/false", path)
+	}
+	return v, nil
 }
 
 // auditRow is one dashcam_commands row.

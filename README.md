@@ -175,12 +175,18 @@ control which camera before it calls; this service records the actor.
   runner sends to each waiting camera that is online, retries a refusal up to
   3 times (offline time does not count), and marks a camera still offline when
   the job expires (default 24 h, at most 7 days) as `expired`.
-- **Settings segment names** (`VERSIONINFO`, `JTBASE`, ...) come from Howen's
-  "Device Parameter Description Document". VSS cannot list them. A write may
+- **Settings segment names** (`VERSIONINFO`, `JTBASE`, `DMS`, `ADAS`, `SPEED`,
+  `GSENSOR`, `STORE`, ...) are the `postKey` values in VSS web's
+  `js/parameter/MDVR_web.js`; VSS cannot list them through the API. A read of
+  a segment shows its field names. `DMS` and `ADAS` hold one group per alarm
+  (`smoke_alarm`, `fcw_alarm`, ...); some names carry the camera's own typos
+  (`close_eys_alarm`, `AlmTrigerHoldTime`). A write may
   touch only segments in `VSS_SETTINGS_WRITABLE`. Every write reads the
-  segments first, lays the requested fields over them and sends the whole
-  segments back (the API never says a partial segment is safe), and the log
-  keeps the old values. A segment the camera returns nothing for is not written. Some segments (the center
+  segments first, lays the requested fields over them, down into groups, and
+  sends the whole segments back (the API never says a partial segment is
+  safe), and the log keeps the old values. A segment the camera returns
+  nothing for is not written, and a field name it did not report is refused.
+  Numbers go as text, as the camera reports them. Some segments (the center
   server address, the network/APN) can cut a camera off from VSS for good, and
   undoing that takes a truck visit. List segments one by one once their meaning
   is known; avoid `*` in production.

@@ -143,7 +143,9 @@ func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
 // PutSettingsRequest changes fields of one or more segments.
 type PutSettingsRequest struct {
 	Actor string `json:"actor" example:"fms:user:42"`
-	// Segment -> field -> value. Only the fields given are changed.
+	// Segment -> field -> value. A group inside a segment takes an object of
+	// its fields, e.g. {"DMS":{"smoke_alarm":{"delay":"120"}}}. Only the fields
+	// given are changed; a name the camera did not report is refused.
 	Settings map[string]map[string]any `json:"settings" swaggertype:"object"`
 }
 

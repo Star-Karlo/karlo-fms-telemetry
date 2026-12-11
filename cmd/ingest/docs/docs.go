@@ -2296,7 +2296,7 @@ const docTemplate = `{
                     "example": "fms:user:42"
                 },
                 "settings": {
-                    "description": "Segment -\u003e field -\u003e value. Only the fields given are changed.",
+                    "description": "Segment -\u003e field -\u003e value. A group inside a segment takes an object of\nits fields, e.g. {\"DMS\":{\"smoke_alarm\":{\"delay\":\"120\"}}}. Only the fields\ngiven are changed; a name the camera did not report is refused.",
                     "type": "object"
                 }
             }

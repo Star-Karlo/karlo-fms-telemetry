@@ -249,7 +249,10 @@ definitions:
         example: fms:user:42
         type: string
       settings:
-        description: Segment -> field -> value. Only the fields given are changed.
+        description: |-
+          Segment -> field -> value. A group inside a segment takes an object of
+          its fields, e.g. {"DMS":{"smoke_alarm":{"delay":"120"}}}. Only the fields
+          given are changed; a name the camera did not report is refused.
         type: object
     type: object
   dashcam.PutSettingsResponse:

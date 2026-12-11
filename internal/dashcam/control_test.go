@@ -178,3 +178,48 @@ func TestMergeSettingsSendsWholeSegments(t *testing.T) {
 		t.Fatal("a segment the camera returned nothing for must be refused")
 	}
 }
+
+// The DMS segment as an MC30-01 reported it on 2026-12-11, cut down.
+const dmsBefore = `{"chn":"2","smoke_alarm":{"delay":"300","enable":"1","limit":"20","AlmTrigerHoldTime":"3.0","linkBuzzer":"0"},` +
+	`"close_eys_alarm":{"delay":"10","enable":"1","limit":"20"}}`
+
+func TestMergeSettingsKeepsTheRestOfAGroup(t *testing.T) {
+	before := map[string]json.RawMessage{"DMS": json.RawMessage(dmsBefore)}
+	// As a JSON body decodes: numbers arrive as float64.
+	got, err := mergeSettings(before, map[string]map[string]any{"DMS": {
+		"smoke_alarm": map[string]any{"delay": float64(120), "AlmTrigerHoldTime": 2.5, "linkBuzzer": "1"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	smoke := got["DMS"]["smoke_alarm"].(map[string]any)
+	want := map[string]any{"delay": "120", "enable": "1", "limit": "20", "AlmTrigerHoldTime": "2.5", "linkBuzzer": "1"}
+	for k, v := range want {
+		if smoke[k] != v {
+			t.Errorf("smoke_alarm.%s = %v, want %v", k, smoke[k], v)
+		}
+	}
+	if len(smoke) != len(want) {
+		t.Errorf("smoke_alarm = %v; want exactly %v", smoke, want)
+	}
+	eyes := got["DMS"]["close_eys_alarm"].(map[string]any)
+	if eyes["delay"] != "10" || got["DMS"]["chn"] != "2" {
+		t.Errorf("untouched parts changed: chn=%v close_eys_alarm=%v", got["DMS"]["chn"], eyes)
+	}
+}
+
+func TestMergeSettingsRefusesWhatTheCameraDoesNotHave(t *testing.T) {
+	cases := map[string]map[string]any{
+		"misspelt group":       {"close_eyes_alarm": map[string]any{"delay": "10"}},
+		"misspelt field":       {"smoke_alarm": map[string]any{"dealy": "10"}},
+		"value over a group":   {"smoke_alarm": "0"},
+		"group over a value":   {"chn": map[string]any{"x": "1"}},
+		"true/false for a 0/1": {"smoke_alarm": map[string]any{"enable": false}},
+	}
+	for name, change := range cases {
+		before := map[string]json.RawMessage{"DMS": json.RawMessage(dmsBefore)}
+		if _, err := mergeSettings(before, map[string]map[string]any{"DMS": change}); err == nil {
+			t.Errorf("%s: accepted; want refused", name)
+		}
+	}
+}
