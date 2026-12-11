@@ -273,6 +273,11 @@ func (c *Control) execute(ctx context.Context, kind string, p Payload, deviceID,
 	return o
 }
 
+// errBadChange marks a settings change that does not fit the segments the
+// camera just reported (a misspelt name, a value over a group). Nothing was
+// written; it is the caller's mistake, not the platform's.
+var errBadChange = errors.New("change does not fit the camera's settings")
+
 // mergeSettings lays the requested fields over each segment as the camera
 // just reported it, so the write carries WHOLE segments. The API PDF's write
 // example sends a whole segment and never says a partial one is accepted; if
@@ -285,11 +290,11 @@ func mergeSettings(before map[string]json.RawMessage, changes map[string]map[str
 		cur := map[string]any{}
 		if raw, ok := before[seg]; ok {
 			if err := json.Unmarshal(raw, &cur); err != nil {
-				return nil, fmt.Errorf("segment %s as read from the camera is not an object: %w", seg, err)
+				return nil, fmt.Errorf("%w: segment %s as read from the camera is not an object: %v", errBadChange, seg, err)
 			}
 		}
 		if len(cur) == 0 {
-			return nil, fmt.Errorf("the camera returned no fields for segment %s; not writing it blind", seg)
+			return nil, fmt.Errorf("%w: the camera returned no fields for segment %s; not writing it blind", errBadChange, seg)
 		}
 		if err := mergeInto(cur, fields, seg); err != nil {
 			return nil, err
@@ -313,7 +318,7 @@ func mergeInto(cur, change map[string]any, path string) error {
 		p := path + "." + k
 		old, ok := cur[k]
 		if !ok {
-			return fmt.Errorf("the camera has no field %s; check the name against a settings read", p)
+			return fmt.Errorf("%w: the camera has no field %s; check the name against a settings read", errBadChange, p)
 		}
 		oldGroup, oldIsGroup := old.(map[string]any)
 		newGroup, newIsGroup := v.(map[string]any)
@@ -323,9 +328,9 @@ func mergeInto(cur, change map[string]any, path string) error {
 				return err
 			}
 		case oldIsGroup:
-			return fmt.Errorf("%s is a group of fields on the camera; send the fields inside it", p)
+			return fmt.Errorf("%w: %s is a group of fields on the camera; send the fields inside it", errBadChange, p)
 		case newIsGroup:
-			return fmt.Errorf("%s is a single value on the camera, not a group", p)
+			return fmt.Errorf("%w: %s is a single value on the camera, not a group", errBadChange, p)
 		default:
 			val, err := asCameraValue(old, v, p)
 			if err != nil {
@@ -348,7 +353,7 @@ func asCameraValue(old, v any, path string) (any, error) {
 	case json.Number:
 		return n.String(), nil
 	case bool:
-		return nil, fmt.Errorf("%s: send \"1\" or \"0\", as the camera reports it, not true/false", path)
+		return nil, fmt.Errorf("%w: %s: send \"1\" or \"0\", as the camera reports it, not true/false", errBadChange, path)
 	}
 	return v, nil
 }

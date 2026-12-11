@@ -26,6 +26,9 @@ var Clip = []byte("fake-mp4-clip-bytes")
 // Fake is the platform. Devices are device numbers; each has channels 1 and 2.
 type Fake struct {
 	Devices []string
+	// DeviceType is what findAll reports as every device's type; empty =
+	// MC30-01, the model Karlo runs.
+	DeviceType string
 
 	SDPulls        atomic.Int32 // /vss/webdownrecord/insert.action calls
 	EvidenceSearch atomic.Int32 // /vss/record/evidenceToRetrieve.action calls
@@ -85,8 +88,12 @@ func (f *Fake) Handler() http.Handler {
 	mux.HandleFunc("/vss/vehicle/findAll.action", func(w http.ResponseWriter, _ *http.Request) {
 		list := []map[string]any{}
 		for _, d := range f.Devices {
+			dt := f.DeviceType
+			if dt == "" {
+				dt = "MC30-01"
+			}
 			list = append(list, map[string]any{"deviceno": d, "devicename": d, "accessmode": f.accessMode(d),
-				"videoencodernumber": 2, "channelname": "Road;Driver"})
+				"videoencodernumber": 2, "channelname": "Road;Driver", "devicetype": dt})
 		}
 		env(w, 10000, "Success", map[string]any{"dataList": list})
 	})

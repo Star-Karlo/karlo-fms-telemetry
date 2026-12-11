@@ -354,6 +354,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dashcams/settings-catalog": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Lists the settings Karlo offers for a camera model, under stable Karlo keys (e.g. dms.smoking.interval_s), with labels in English and Indonesian, type, unit, range or options, level (basic: client admins; advanced: Karlo staff; who may use which level is decided by master data) and whether it is confirmed (unconfirmed settings are read-only). Without model, lists the models that have a catalog. Does not contact any camera.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam settings catalog"
+                ],
+                "summary": "The settings catalog of a camera model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "device type as VSS reports it, e.g. MC30-01",
+                        "name": "model",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.Catalog"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dashcams/voice-files": {
             "get": {
                 "security": [
@@ -1028,6 +1073,230 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/settings-catalog": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "The catalog of the camera's model (see GET /v1/dashcams/settings-catalog). The model is looked up in VSS and remembered for an hour. 404 when VSS does not know the camera or its model has no catalog.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam settings catalog"
+                ],
+                "summary": "The settings catalog of one camera",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.Catalog"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/settings/values": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Reads, live from the camera, the segments the catalog's settings live in and returns each setting under its Karlo key, typed (true/false, numbers). keys limits the answer: comma-separated keys, or a group with .* (e.g. dms.smoking.*). The camera must be online: an offline camera answers offline=true. Logged in the camera's command log.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam settings catalog"
+                ],
+                "summary": "Read a camera's settings by Karlo key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated keys or groups (dms.smoking.*); default all",
+                        "name": "keys",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.SettingValuesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Each key must be in the camera model's catalog and confirmed (403 otherwise), and each value must fit the entry's type and range or options (400 otherwise). The values are turned into the camera's own fields, laid over the segments as the camera just reported them and written as whole segments, like PUT /settings. This endpoint is governed by the catalog, not by VSS_SETTINGS_WRITABLE. Who may change which level is for the caller (master data) to check. The camera must be online: an offline camera answers applied=false, offline=true. Logged in the camera's command log with the before and after segments.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam settings catalog"
+                ],
+                "summary": "Change a camera's settings by Karlo key, now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "settings to change, by Karlo key",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.PutSettingValuesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.PutSettingValuesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -2009,6 +2278,103 @@ const docTemplate = `{
                 }
             }
         },
+        "dashcam.Catalog": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "description": "Aliases: other device types VSS reports for the same hardware.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dashcam.CatalogEntry"
+                    }
+                },
+                "model": {
+                    "type": "string",
+                    "example": "MC30-01"
+                }
+            }
+        },
+        "dashcam.CatalogEntry": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "description": "Confirmed: meaning and unit are known; false = read-only.",
+                    "type": "boolean"
+                },
+                "group": {
+                    "type": "string",
+                    "example": "dms.smoking"
+                },
+                "key": {
+                    "type": "string",
+                    "example": "dms.smoking.interval_s"
+                },
+                "label_en": {
+                    "type": "string",
+                    "example": "Smoking: interval between alerts"
+                },
+                "label_id": {
+                    "type": "string",
+                    "example": "Merokok: jeda antar alert"
+                },
+                "level": {
+                    "type": "string",
+                    "example": "basic"
+                },
+                "max": {
+                    "type": "number"
+                },
+                "min": {
+                    "type": "number"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dashcam.CatalogOption"
+                    }
+                },
+                "path": {
+                    "type": "string",
+                    "example": "smoke_alarm.delay"
+                },
+                "segment": {
+                    "description": "Where the camera keeps it: segment, and the field path inside it.",
+                    "type": "string",
+                    "example": "DMS"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "int"
+                },
+                "unit": {
+                    "type": "string",
+                    "example": "s"
+                }
+            }
+        },
+        "dashcam.CatalogOption": {
+            "type": "object",
+            "properties": {
+                "label_en": {
+                    "type": "string"
+                },
+                "label_id": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "integer"
+                }
+            }
+        },
         "dashcam.Clip": {
             "type": "object",
             "properties": {
@@ -2288,6 +2654,43 @@ const docTemplate = `{
                 }
             }
         },
+        "dashcam.PutSettingValuesRequest": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "values": {
+                    "description": "Karlo key -\u003e value, e.g. {\"dms.smoking.interval_s\": 300, \"dms.smoking.voice_warning\": true}.",
+                    "type": "object"
+                }
+            }
+        },
+        "dashcam.PutSettingValuesResponse": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "type": "object"
+                },
+                "applied": {
+                    "type": "boolean"
+                },
+                "before": {
+                    "type": "object"
+                },
+                "device_id": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "offline": {
+                    "description": "Offline: the camera is not connected to VSS; nothing was changed.",
+                    "type": "boolean"
+                }
+            }
+        },
         "dashcam.PutSettingsRequest": {
             "type": "object",
             "properties": {
@@ -2319,6 +2722,31 @@ const docTemplate = `{
                 "offline": {
                     "description": "Offline: the camera is not connected to VSS; nothing was changed.",
                     "type": "boolean"
+                }
+            }
+        },
+        "dashcam.SettingValuesResponse": {
+            "type": "object",
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                },
+                "missing": {
+                    "description": "Missing: keys the camera did not report, or reported in a form that\ndoes not fit the catalog, with the reason.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "model": {
+                    "type": "string"
+                },
+                "offline": {
+                    "description": "Offline: the camera is not connected to VSS; nothing was read.",
+                    "type": "boolean"
+                },
+                "values": {
+                    "type": "object"
                 }
             }
         },

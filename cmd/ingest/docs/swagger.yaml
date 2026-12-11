@@ -45,6 +45,75 @@ definitions:
       stop:
         type: string
     type: object
+  dashcam.Catalog:
+    properties:
+      aliases:
+        description: 'Aliases: other device types VSS reports for the same hardware.'
+        items:
+          type: string
+        type: array
+      entries:
+        items:
+          $ref: '#/definitions/dashcam.CatalogEntry'
+        type: array
+      model:
+        example: MC30-01
+        type: string
+    type: object
+  dashcam.CatalogEntry:
+    properties:
+      confirmed:
+        description: 'Confirmed: meaning and unit are known; false = read-only.'
+        type: boolean
+      group:
+        example: dms.smoking
+        type: string
+      key:
+        example: dms.smoking.interval_s
+        type: string
+      label_en:
+        example: 'Smoking: interval between alerts'
+        type: string
+      label_id:
+        example: 'Merokok: jeda antar alert'
+        type: string
+      level:
+        example: basic
+        type: string
+      max:
+        type: number
+      min:
+        type: number
+      note:
+        type: string
+      options:
+        items:
+          $ref: '#/definitions/dashcam.CatalogOption'
+        type: array
+      path:
+        example: smoke_alarm.delay
+        type: string
+      segment:
+        description: 'Where the camera keeps it: segment, and the field path inside
+          it.'
+        example: DMS
+        type: string
+      type:
+        example: int
+        type: string
+      unit:
+        example: s
+        type: string
+    type: object
+  dashcam.CatalogOption:
+    properties:
+      label_en:
+        type: string
+      label_id:
+        type: string
+      value:
+        type: integer
+    type: object
   dashcam.Clip:
     properties:
       channel:
@@ -243,6 +312,32 @@ definitions:
       supply_volts:
         type: number
     type: object
+  dashcam.PutSettingValuesRequest:
+    properties:
+      actor:
+        example: fms:user:42
+        type: string
+      values:
+        description: 'Karlo key -> value, e.g. {"dms.smoking.interval_s": 300, "dms.smoking.voice_warning":
+          true}.'
+        type: object
+    type: object
+  dashcam.PutSettingValuesResponse:
+    properties:
+      after:
+        type: object
+      applied:
+        type: boolean
+      before:
+        type: object
+      device_id:
+        type: string
+      model:
+        type: string
+      offline:
+        description: 'Offline: the camera is not connected to VSS; nothing was changed.'
+        type: boolean
+    type: object
   dashcam.PutSettingsRequest:
     properties:
       actor:
@@ -268,6 +363,25 @@ definitions:
       offline:
         description: 'Offline: the camera is not connected to VSS; nothing was changed.'
         type: boolean
+    type: object
+  dashcam.SettingValuesResponse:
+    properties:
+      device_id:
+        type: string
+      missing:
+        additionalProperties:
+          type: string
+        description: |-
+          Missing: keys the camera did not report, or reported in a form that
+          does not fit the catalog, with the reason.
+        type: object
+      model:
+        type: string
+      offline:
+        description: 'Offline: the camera is not connected to VSS; nothing was read.'
+        type: boolean
+      values:
+        type: object
     type: object
   dashcam.SettingsResponse:
     properties:
@@ -1088,6 +1202,161 @@ paths:
       summary: Change a camera's settings now
       tags:
       - dashcam control
+  /v1/dashcams/{deviceId}/settings-catalog:
+    get:
+      description: The catalog of the camera's model (see GET /v1/dashcams/settings-catalog).
+        The model is looked up in VSS and remembered for an hour. 404 when VSS does
+        not know the camera or its model has no catalog.
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.Catalog'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: The settings catalog of one camera
+      tags:
+      - dashcam settings catalog
+  /v1/dashcams/{deviceId}/settings/values:
+    get:
+      description: 'Reads, live from the camera, the segments the catalog''s settings
+        live in and returns each setting under its Karlo key, typed (true/false, numbers).
+        keys limits the answer: comma-separated keys, or a group with .* (e.g. dms.smoking.*).
+        The camera must be online: an offline camera answers offline=true. Logged
+        in the camera''s command log.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: query
+        name: actor
+        required: true
+        type: string
+      - description: comma-separated keys or groups (dms.smoking.*); default all
+        in: query
+        name: keys
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.SettingValuesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Read a camera's settings by Karlo key
+      tags:
+      - dashcam settings catalog
+    put:
+      consumes:
+      - application/json
+      description: 'Each key must be in the camera model''s catalog and confirmed
+        (403 otherwise), and each value must fit the entry''s type and range or options
+        (400 otherwise). The values are turned into the camera''s own fields, laid
+        over the segments as the camera just reported them and written as whole segments,
+        like PUT /settings. This endpoint is governed by the catalog, not by VSS_SETTINGS_WRITABLE.
+        Who may change which level is for the caller (master data) to check. The camera
+        must be online: an offline camera answers applied=false, offline=true. Logged
+        in the camera''s command log with the before and after segments.'
+      parameters:
+      - description: VSS device id
+        in: path
+        name: deviceId
+        required: true
+        type: string
+      - description: settings to change, by Karlo key
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dashcam.PutSettingValuesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.PutSettingValuesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Change a camera's settings by Karlo key, now
+      tags:
+      - dashcam settings catalog
   /v1/dashcams/{deviceId}/text:
     post:
       consumes:
@@ -1376,6 +1645,38 @@ paths:
       summary: Poll a download job
       tags:
       - dashcams
+  /v1/dashcams/settings-catalog:
+    get:
+      description: 'Lists the settings Karlo offers for a camera model, under stable
+        Karlo keys (e.g. dms.smoking.interval_s), with labels in English and Indonesian,
+        type, unit, range or options, level (basic: client admins; advanced: Karlo
+        staff; who may use which level is decided by master data) and whether it is
+        confirmed (unconfirmed settings are read-only). Without model, lists the models
+        that have a catalog. Does not contact any camera.'
+      parameters:
+      - description: device type as VSS reports it, e.g. MC30-01
+        in: query
+        name: model
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.Catalog'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: The settings catalog of a camera model
+      tags:
+      - dashcam settings catalog
   /v1/dashcams/voice-files:
     get:
       produces:
