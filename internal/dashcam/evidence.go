@@ -71,9 +71,7 @@ func (r *EvidenceRunner) tick(ctx context.Context) {
 		return
 	}
 	r.obd.Store(ctx, devices)
-	now := time.Now().In(wib)
-	to := now.Add(2 * time.Hour) // small forward buffer for any clock skew
-	from := now.Add(-r.window)
+	from, to := evidenceWindow(time.Now(), r.window)
 	for _, d := range devices {
 		evs, err := r.vss.SearchAlarmEvidence(ctx, d.DeviceNo, from, to, "")
 		if err != nil {
@@ -84,6 +82,22 @@ func (r *EvidenceRunner) tick(ctx context.Context) {
 			r.store(ctx, e)
 		}
 	}
+}
+
+// evidenceWindow is the range one sweep asks VSS for: the look-back, plus a
+// small forward buffer for clock skew that stops at the end of today (WIB).
+// VSS refuses a range spanning three calendar dates (status 10078, "Exceed
+// query time range"); without the stop, every sweep from 22:00 to 24:00 WIB
+// failed for every camera and that slot's alarms arrived after midnight.
+func evidenceWindow(now time.Time, back time.Duration) (from, to time.Time) {
+	now = now.In(wib)
+	y, m, d := now.Date()
+	endOfDay := time.Date(y, m, d, 23, 59, 59, 0, wib)
+	to = now.Add(2 * time.Hour)
+	if to.After(endOfDay) {
+		to = endOfDay
+	}
+	return now.Add(-back), to
 }
 
 // store upserts one alarm (dedup on alarmGuid). The evidence files — clip and
