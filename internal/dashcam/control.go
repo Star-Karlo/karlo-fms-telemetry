@@ -22,10 +22,9 @@ package dashcam
 // ingest key (see ingest.Handler.AuthorizedControl).
 //
 // SETTINGS SAFETY: a settings write may only touch segments listed in
-// VSS_SETTINGS_WRITABLE ("*" = any). Empty = no writes at all. Some segments
-// (the center server address, the network/APN) can cut a camera off from VSS
-// for good, which takes a truck visit to undo; list segments one by one once
-// their meaning is known from Howen's parameter document.
+// VSS_SETTINGS_WRITABLE ("*" = any). Empty = no writes at all. The segments in
+// neverWritable are refused even with "*": each can cut a camera off from VSS,
+// which takes a truck visit to undo.
 //
 // Restart, factory reset, fuel cut and power cut (apiVehicleControl actions
 // 1, 2, 5-8) are deliberately not offered.
@@ -39,6 +38,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -127,8 +127,27 @@ func NewControl(client *vss.Client, pool *pgxpool.Pool, cfg ControlConfig) *Cont
 	return c
 }
 
+// neverWritable are the segments no settings write may touch, whatever
+// VSS_SETTINGS_WRITABLE says. Names are the postKey values in VSS web's
+// js/parameter/MDVR_web.js. Each can cut a camera off from VSS:
+//   - SERVER: the center server addresses and ports
+//   - DIALUP: the mobile APN, user and password
+//   - JTBASE: the device id the camera registers with, and the center protocols
+//   - UPGRADE: the firmware upgrade server
+//   - WIFI: includes the 4G proxy setting
+//   - POWER: low-voltage cut-off, shutdown delay and timed power off; a wrong
+//     value keeps the camera switched off
+//
+// Change these in VSS web, by someone who can reach the truck.
+var neverWritable = map[string]bool{"SERVER": true, "DIALUP": true, "JTBASE": true, "UPGRADE": true, "WIFI": true, "POWER": true}
+
 // writable reports whether a settings write may touch the segment.
-func (c *Control) writable(segment string) bool { return c.any || c.seg[segment] }
+func (c *Control) writable(segment string) bool {
+	if neverWritable[strings.ToUpper(strings.TrimSpace(segment))] {
+		return false
+	}
+	return c.any || c.seg[segment]
+}
 
 // callbackURL is where VSS posts voice delivery reports, or "" when not set up.
 func (c *Control) callbackURL() string {
@@ -169,6 +188,9 @@ func (c *Control) validate(kind string, p *Payload) error {
 		for seg, fields := range p.Settings {
 			if strings.TrimSpace(seg) == "" || len(fields) == 0 {
 				return errors.New("every settings segment needs a name and at least one field")
+			}
+			if neverWritable[strings.ToUpper(strings.TrimSpace(seg))] {
+				return fmt.Errorf("%w: segment %q can cut the camera off from VSS and is never written through the API; change it in VSS web", errNotWritable, seg)
 			}
 			if !c.writable(seg) {
 				return fmt.Errorf("%w: segment %q is not in VSS_SETTINGS_WRITABLE", errNotWritable, seg)
@@ -269,12 +291,66 @@ func mergeSettings(before map[string]json.RawMessage, changes map[string]map[str
 		if len(cur) == 0 {
 			return nil, fmt.Errorf("the camera returned no fields for segment %s; not writing it blind", seg)
 		}
-		for k, v := range fields {
-			cur[k] = v
+		if err := mergeInto(cur, fields, seg); err != nil {
+			return nil, err
 		}
 		out[seg] = cur
 	}
 	return out, nil
+}
+
+// mergeInto lays change over cur in place. It goes down into groups, so a
+// change to DMS.smoke_alarm.delay keeps every other smoke_alarm field: the
+// DMS and ADAS segments hold one group per alarm. It refuses a field the
+// camera did not report (the camera's own names have typos such as
+// close_eys_alarm, and a misspelt field would be sent and ignored without a
+// word), a value where the camera has a group and a group where it has a
+// value. A number for a field the camera reports as text is sent as text, as
+// the camera reports it; true/false for such a field is refused, because the
+// camera writes switches as "0"/"1".
+func mergeInto(cur, change map[string]any, path string) error {
+	for k, v := range change {
+		p := path + "." + k
+		old, ok := cur[k]
+		if !ok {
+			return fmt.Errorf("the camera has no field %s; check the name against a settings read", p)
+		}
+		oldGroup, oldIsGroup := old.(map[string]any)
+		newGroup, newIsGroup := v.(map[string]any)
+		switch {
+		case oldIsGroup && newIsGroup:
+			if err := mergeInto(oldGroup, newGroup, p); err != nil {
+				return err
+			}
+		case oldIsGroup:
+			return fmt.Errorf("%s is a group of fields on the camera; send the fields inside it", p)
+		case newIsGroup:
+			return fmt.Errorf("%s is a single value on the camera, not a group", p)
+		default:
+			val, err := asCameraValue(old, v, p)
+			if err != nil {
+				return err
+			}
+			cur[k] = val
+		}
+	}
+	return nil
+}
+
+// asCameraValue sends v the way the camera reported the field it replaces.
+func asCameraValue(old, v any, path string) (any, error) {
+	if _, text := old.(string); !text {
+		return v, nil
+	}
+	switch n := v.(type) {
+	case float64:
+		return strconv.FormatFloat(n, 'f', -1, 64), nil
+	case json.Number:
+		return n.String(), nil
+	case bool:
+		return nil, fmt.Errorf("%s: send \"1\" or \"0\", as the camera reports it, not true/false", path)
+	}
+	return v, nil
 }
 
 // auditRow is one dashcam_commands row.

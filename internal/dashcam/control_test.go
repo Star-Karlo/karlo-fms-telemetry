@@ -83,12 +83,12 @@ func TestReadSettingsWithoutDatabase(t *testing.T) {
 }
 
 func TestSettingsWriteGuards(t *testing.T) {
-	_, fake, r := controlHandler(t, "JTBASE")
+	_, fake, r := controlHandler(t, "SPEED")
 	body := PutSettingsRequest{Actor: "fms:user:1", Settings: map[string]map[string]any{"NETWORK": {"apn": "x"}}}
 	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
 		t.Fatalf("segment outside VSS_SETTINGS_WRITABLE: code %d body %s", rec.Code, rec.Body)
 	}
-	body.Settings = map[string]map[string]any{"JTBASE": {"gpsinterval1": "10"}}
+	body.Settings = map[string]map[string]any{"SPEED": {"pulse": "3000"}}
 	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no database: code %d; a write must not go out unrecorded", rec.Code)
 	}
@@ -100,6 +100,25 @@ func TestSettingsWriteGuards(t *testing.T) {
 	_, _, r = controlHandler(t)
 	if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
 		t.Fatalf("empty VSS_SETTINGS_WRITABLE: code %d", rec.Code)
+	}
+}
+
+// Segments that can cut a camera off from VSS are refused even with "*", in
+// any letter case, and as a queued job too.
+func TestNeverWritableSegments(t *testing.T) {
+	_, fake, r := controlHandler(t, "*", "SERVER")
+	for _, seg := range []string{"SERVER", "DIALUP", "JTBASE", "UPGRADE", "WIFI", "POWER", "server", " Dialup "} {
+		body := PutSettingsRequest{Actor: "fms:user:1", Settings: map[string]map[string]any{seg: {"x": "1"}}}
+		if rec := call(t, r, http.MethodPut, "/v1/dashcams/CAM1/settings", body); rec.Code != http.StatusForbidden {
+			t.Errorf("%q: code %d; want 403", seg, rec.Code)
+		}
+		job := ControlJobRequest{Actor: "fms:user:1", Kind: KindSettings, DeviceIDs: []string{"CAM1"}, Payload: Payload{Settings: map[string]map[string]any{seg: {"x": "1"}}}}
+		if rec := call(t, r, http.MethodPost, "/v1/dashcams/control-jobs", job); rec.Code != http.StatusForbidden {
+			t.Errorf("%q as a job: code %d; want 403", seg, rec.Code)
+		}
+	}
+	if len(fake.Commands()) != 0 {
+		t.Fatalf("nothing may reach the camera: %+v", fake.Commands())
 	}
 }
 
@@ -176,5 +195,50 @@ func TestMergeSettingsSendsWholeSegments(t *testing.T) {
 	}
 	if _, err := mergeSettings(before, map[string]map[string]any{"UNKNOWN": {"x": "1"}}); err == nil {
 		t.Fatal("a segment the camera returned nothing for must be refused")
+	}
+}
+
+// The DMS segment as an MC30-01 reported it on 2026-12-11, cut down.
+const dmsBefore = `{"chn":"2","smoke_alarm":{"delay":"300","enable":"1","limit":"20","AlmTrigerHoldTime":"3.0","linkBuzzer":"0"},` +
+	`"close_eys_alarm":{"delay":"10","enable":"1","limit":"20"}}`
+
+func TestMergeSettingsKeepsTheRestOfAGroup(t *testing.T) {
+	before := map[string]json.RawMessage{"DMS": json.RawMessage(dmsBefore)}
+	// As a JSON body decodes: numbers arrive as float64.
+	got, err := mergeSettings(before, map[string]map[string]any{"DMS": {
+		"smoke_alarm": map[string]any{"delay": float64(120), "AlmTrigerHoldTime": 2.5, "linkBuzzer": "1"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	smoke := got["DMS"]["smoke_alarm"].(map[string]any)
+	want := map[string]any{"delay": "120", "enable": "1", "limit": "20", "AlmTrigerHoldTime": "2.5", "linkBuzzer": "1"}
+	for k, v := range want {
+		if smoke[k] != v {
+			t.Errorf("smoke_alarm.%s = %v, want %v", k, smoke[k], v)
+		}
+	}
+	if len(smoke) != len(want) {
+		t.Errorf("smoke_alarm = %v; want exactly %v", smoke, want)
+	}
+	eyes := got["DMS"]["close_eys_alarm"].(map[string]any)
+	if eyes["delay"] != "10" || got["DMS"]["chn"] != "2" {
+		t.Errorf("untouched parts changed: chn=%v close_eys_alarm=%v", got["DMS"]["chn"], eyes)
+	}
+}
+
+func TestMergeSettingsRefusesWhatTheCameraDoesNotHave(t *testing.T) {
+	cases := map[string]map[string]any{
+		"misspelt group":       {"close_eyes_alarm": map[string]any{"delay": "10"}},
+		"misspelt field":       {"smoke_alarm": map[string]any{"dealy": "10"}},
+		"value over a group":   {"smoke_alarm": "0"},
+		"group over a value":   {"chn": map[string]any{"x": "1"}},
+		"true/false for a 0/1": {"smoke_alarm": map[string]any{"enable": false}},
+	}
+	for name, change := range cases {
+		before := map[string]json.RawMessage{"DMS": json.RawMessage(dmsBefore)}
+		if _, err := mergeSettings(before, map[string]map[string]any{"DMS": change}); err == nil {
+			t.Errorf("%s: accepted; want refused", name)
+		}
 	}
 }

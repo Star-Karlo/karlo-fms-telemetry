@@ -130,7 +130,7 @@ is the rollback. Which one is only these settings.
 | `VSS_PUBLIC_URL` | `$VSS_BASE_URL` | Root the browser loads the live and playback pages from. Set it when `VSS_BASE_URL` is a private address. Must be `https`, with a valid certificate on port 443 and on 36301, where the player opens its `wss://` video stream. |
 | `VSS_PLAYER_USERNAME`, `VSS_PLAYER_PASSWORD` | empty (main login is used) | A view-only camera platform user whose token goes into the live and playback links. The browser can read that token, and the main login's token can also cut a truck's fuel and power. Set both or neither. |
 | `VSS_ALARM_PUSH` | off | `true` adds the push WebSocket next to the 90-second evidence poller, so alarms arrive within seconds. Gtrack's server rejects the handshake. Before turning it on anywhere, check on one real event that the push `alarmID` equals the poller's `alarmGuid`; if they differ, every alarm is stored twice. |
-| `VSS_SETTINGS_WRITABLE` | empty (settings are read-only) | Comma-separated settings segments a write may change, or `*` for any. See "Commands to the cameras" below. |
+| `VSS_SETTINGS_WRITABLE` | empty (settings are read-only) | Comma-separated settings segments a write may change, or `*` for any. `SERVER`, `DIALUP`, `JTBASE`, `UPGRADE`, `WIFI` and `POWER` are refused even with `*`. See "Commands to the cameras" below. |
 | `VSS_CALLBACK_BASE_URL`, `VSS_CALLBACK_SECRET` | empty | This service's public root as VSS reaches it (`https://fms-tracking.karlo.id`) and a random secret. Together they form the URL VSS posts voice delivery reports to. Without them a voice delivery counts as done when VSS accepts it, unconfirmed. |
 | `VIDEO_S3_BUCKET` | `$S3_BUCKET`, else `karlo-fms-cold-storage` | Default bucket for clips |
 | `VIDEO_S3_BUCKETS` | empty | Comma-separated extra buckets a download may name (a customer's own bucket, e.g. `sibasuryastorage`). Any other bucket gets 400. |
@@ -175,15 +175,22 @@ control which camera before it calls; this service records the actor.
   runner sends to each waiting camera that is online, retries a refusal up to
   3 times (offline time does not count), and marks a camera still offline when
   the job expires (default 24 h, at most 7 days) as `expired`.
-- **Settings segment names** (`VERSIONINFO`, `JTBASE`, ...) come from Howen's
-  "Device Parameter Description Document". VSS cannot list them. A write may
+- **Settings segment names** (`VERSIONINFO`, `JTBASE`, `DMS`, `ADAS`, `SPEED`,
+  `GSENSOR`, `STORE`, ...) are the `postKey` values in VSS web's
+  `js/parameter/MDVR_web.js`; VSS cannot list them through the API. A read of
+  a segment shows its field names. `DMS` and `ADAS` hold one group per alarm
+  (`smoke_alarm`, `fcw_alarm`, ...); some names carry the camera's own typos
+  (`close_eys_alarm`, `AlmTrigerHoldTime`). A write may
   touch only segments in `VSS_SETTINGS_WRITABLE`. Every write reads the
-  segments first, lays the requested fields over them and sends the whole
-  segments back (the API never says a partial segment is safe), and the log
-  keeps the old values. A segment the camera returns nothing for is not written. Some segments (the center
-  server address, the network/APN) can cut a camera off from VSS for good, and
-  undoing that takes a truck visit. List segments one by one once their meaning
-  is known; avoid `*` in production.
+  segments first, lays the requested fields over them, down into groups, and
+  sends the whole segments back (the API never says a partial segment is
+  safe), and the log keeps the old values. A segment the camera returns
+  nothing for is not written, and a field name it did not report is refused.
+  Numbers go as text, as the camera reports them. `SERVER` (center
+  addresses), `DIALUP` (APN), `JTBASE` (device id, center protocols),
+  `UPGRADE`, `WIFI` (4G proxy) and `POWER` (shutdown, timed power off) are
+  never written through the API, even with `*`: each can cut a camera off from
+  VSS, and undoing that takes a truck visit. Change them in VSS web.
 - **Not offered:** restart, factory reset, fuel cut and power cut.
 - **Voice:** upload a package, deliver it with a `voice_issue` job (done when VSS
   posts its delivery report to `/v1/dashcams/voice-report/{VSS_CALLBACK_SECRET}`),

@@ -981,7 +981,7 @@ const docTemplate = `{
                         "ServiceToken": []
                     }
                 ],
-                "description": "Reads the segments, lays the given fields over them and writes the WHOLE segments back (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise). The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.",
+                "description": "Reads the segments, lays the given fields over them and writes the WHOLE segments back (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise); SERVER, DIALUP, JTBASE, UPGRADE, WIFI and POWER never are, even with *, because each can cut the camera off from VSS. The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2296,7 +2296,7 @@ const docTemplate = `{
                     "example": "fms:user:42"
                 },
                 "settings": {
-                    "description": "Segment -\u003e field -\u003e value. Only the fields given are changed.",
+                    "description": "Segment -\u003e field -\u003e value. A group inside a segment takes an object of\nits fields, e.g. {\"DMS\":{\"smoke_alarm\":{\"delay\":\"120\"}}}. Only the fields\ngiven are changed; a name the camera did not report is refused.",
                     "type": "object"
                 }
             }

@@ -143,7 +143,9 @@ func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
 // PutSettingsRequest changes fields of one or more segments.
 type PutSettingsRequest struct {
 	Actor string `json:"actor" example:"fms:user:42"`
-	// Segment -> field -> value. Only the fields given are changed.
+	// Segment -> field -> value. A group inside a segment takes an object of
+	// its fields, e.g. {"DMS":{"smoke_alarm":{"delay":"120"}}}. Only the fields
+	// given are changed; a name the camera did not report is refused.
 	Settings map[string]map[string]any `json:"settings" swaggertype:"object"`
 }
 
@@ -160,7 +162,7 @@ type PutSettingsResponse struct {
 // putSettings godoc
 //
 //	@Summary		Change a camera's settings now
-//	@Description	Reads the segments, lays the given fields over them and writes the WHOLE segments back (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise). The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.
+//	@Description	Reads the segments, lays the given fields over them and writes the WHOLE segments back (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise); SERVER, DIALUP, JTBASE, UPGRADE, WIFI and POWER never are, even with *, because each can cut the camera off from VSS. The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.
 //	@Tags			dashcam control
 //	@Accept			json
 //	@Produce		json
