@@ -230,7 +230,12 @@ func (c *Control) execute(ctx context.Context, kind string, p Payload, deviceID,
 			break
 		}
 		o.before = before
-		after, err := c.vss.SetSettings(ctx, deviceID, p.Settings)
+		full, err := mergeSettings(before, p.Settings)
+		if err != nil {
+			o.err = err
+			break
+		}
+		after, err := c.vss.SetSettings(ctx, deviceID, full)
 		o.result, o.err, o.status = after, err, statusDone
 	case KindText:
 		o.err, o.status = c.vss.SendText(ctx, deviceID, p.Content, p.Speak), statusDone
@@ -244,6 +249,32 @@ func (c *Control) execute(ctx context.Context, kind string, p Payload, deviceID,
 	}
 	c.audit(ctx, auditRow{device: deviceID, kind: kind, actor: actor, jobID: jobID, request: p, before: o.before, result: o.result, err: o.err, offline: o.offline()})
 	return o
+}
+
+// mergeSettings lays the requested fields over each segment as the camera
+// just reported it, so the write carries WHOLE segments. The API PDF's write
+// example sends a whole segment and never says a partial one is accepted; if
+// the camera took a partial segment as the full one, every field left out
+// could be reset. A segment the camera returned no fields for is refused
+// rather than written blind.
+func mergeSettings(before map[string]json.RawMessage, changes map[string]map[string]any) (map[string]map[string]any, error) {
+	out := make(map[string]map[string]any, len(changes))
+	for seg, fields := range changes {
+		cur := map[string]any{}
+		if raw, ok := before[seg]; ok {
+			if err := json.Unmarshal(raw, &cur); err != nil {
+				return nil, fmt.Errorf("segment %s as read from the camera is not an object: %w", seg, err)
+			}
+		}
+		if len(cur) == 0 {
+			return nil, fmt.Errorf("the camera returned no fields for segment %s; not writing it blind", seg)
+		}
+		for k, v := range fields {
+			cur[k] = v
+		}
+		out[seg] = cur
+	}
+	return out, nil
 }
 
 // auditRow is one dashcam_commands row.

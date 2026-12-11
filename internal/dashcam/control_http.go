@@ -160,7 +160,7 @@ type PutSettingsResponse struct {
 // putSettings godoc
 //
 //	@Summary		Change a camera's settings now
-//	@Description	Reads the segments, writes the given fields (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise). The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.
+//	@Description	Reads the segments, lays the given fields over them and writes the WHOLE segments back (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise). The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.
 //	@Tags			dashcam control
 //	@Accept			json
 //	@Produce		json

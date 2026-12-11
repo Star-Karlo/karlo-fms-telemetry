@@ -164,3 +164,17 @@ func TestControlRoutesOffByDefault(t *testing.T) {
 		t.Fatalf("code %d; control must not be mounted without WithControl", rec.Code)
 	}
 }
+
+func TestMergeSettingsSendsWholeSegments(t *testing.T) {
+	before := map[string]json.RawMessage{"JTBASE": json.RawMessage(`{"gpsinterval1":"30","ttsControl":"0"}`)}
+	got, err := mergeSettings(before, map[string]map[string]any{"JTBASE": {"gpsinterval1": "10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["JTBASE"]["gpsinterval1"] != "10" || got["JTBASE"]["ttsControl"] != "0" {
+		t.Fatalf("merged = %v; want the change plus every untouched field", got)
+	}
+	if _, err := mergeSettings(before, map[string]map[string]any{"UNKNOWN": {"x": "1"}}); err == nil {
+		t.Fatal("a segment the camera returned nothing for must be refused")
+	}
+}

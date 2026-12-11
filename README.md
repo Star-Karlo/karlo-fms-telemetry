@@ -177,8 +177,10 @@ control which camera before it calls; this service records the actor.
   the job expires (default 24 h, at most 7 days) as `expired`.
 - **Settings segment names** (`VERSIONINFO`, `JTBASE`, ...) come from Howen's
   "Device Parameter Description Document". VSS cannot list them. A write may
-  touch only segments in `VSS_SETTINGS_WRITABLE`, and every write reads the
-  segments first, so the log keeps the old values. Some segments (the center
+  touch only segments in `VSS_SETTINGS_WRITABLE`. Every write reads the
+  segments first, lays the requested fields over them and sends the whole
+  segments back (the API never says a partial segment is safe), and the log
+  keeps the old values. A segment the camera returns nothing for is not written. Some segments (the center
   server address, the network/APN) can cut a camera off from VSS for good, and
   undoing that takes a truck visit. List segments one by one once their meaning
   is known; avoid `*` in production.
