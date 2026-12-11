@@ -176,6 +176,129 @@
                 }
             }
         },
+        "/v1/dashcams/control-jobs": {
+            "post": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Queues the command for every camera listed. Each camera gets it when it is online (checked every 30 s); a refusal is retried up to 3 times; a camera still offline when the job expires is marked expired. kind=settings takes settings (segments must be in VSS_SETTINGS_WRITABLE); kind=text takes content and speak; kind=voice_issue takes voice_package_no and delivers that package to each camera, finishing when VSS reports delivery; kind=voice_play takes pcm_no and has each camera play a PCM file it already holds. Poll GET /v1/dashcams/control-jobs/{jobId}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Send one command to many cameras (queued)",
+                "parameters": [
+                    {
+                        "description": "the command and the cameras",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.ControlJobRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.ControlJobAccepted"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/control-jobs/{jobId}": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "A control job and each camera's state",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "job id",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.ControlJob"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dashcams/downloads/{jobId}": {
             "get": {
                 "security": [
@@ -214,6 +337,212 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/voice-files": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Voice packages stored on VSS",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dashcam.VoiceFileDTO"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Stores a .tar of PCM voice files on VSS. Deliver it to cameras with a voice_issue control job, then play a file from it with voice_play. At most 20 MB.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Upload a voice package to VSS",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "the voice package (.tar)",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "a name people will recognise",
+                        "name": "name",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.VoiceUploaded"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/voice-files/{packageNo}": {
+            "delete": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Delete a voice package from VSS",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "voice package number",
+                        "name": "packageNo",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/commands": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Every command sent to the camera through this service (settings read and written, texts, voice) and every listen or intercom link minted, with who asked and the outcome. Newest first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "A camera's command log",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "max rows (default 100, max 1000)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dashcam.CommandDTO"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -317,6 +646,118 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/definitions/dashcam.EvidenceClip"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/intercom": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Mints the VSS intercom page (dialog.html) for the browser to open in a frame with microphone permission (allow=\"microphone\"). The page needs https on port 36301 of the public VSS host. The VSS token travels in the URL: open it at once, do not store it. One talker per camera at a time. Logged in the camera's command log.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Two-way voice page for one camera",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.linkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/listen": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Mints the VSS listen page (RealListen.html): the cabin audio of one channel, no talking back. The VSS token travels in the URL: open it at once, do not store it. Logged in the camera's command log.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Listen-only page for one camera channel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "channel, from 1 (default 1)",
+                        "name": "channel",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.linkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         }
                     }
@@ -437,6 +878,234 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/settings": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Reads whole settings segments from the camera, live, through VSS (getVehicleSetting). Segment names (e.g. VERSIONINFO, JTBASE) are defined in Howen's Device Parameter Description Document; VSS cannot list them. The camera must be online: an offline camera answers offline=true. Logged in the camera's command log.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Read a camera's settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "comma-separated segment names, e.g. VERSIONINFO,JTBASE",
+                        "name": "segments",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.SettingsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Reads the segments, writes the given fields (apiVehicleSetting), and returns the camera's values before and after. Only segments listed in VSS_SETTINGS_WRITABLE may be written (403 otherwise). The camera must be online: an offline camera answers applied=false, offline=true — use a control job to wait for it. Logged in the camera's command log with the before and after values.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Change a camera's settings now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "segments and fields to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.PutSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.PutSettingsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/{deviceId}/text": {
+            "post": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Shows the text on the camera's screen, or with speak=true has the camera read it aloud (text-to-speech). The camera must be online: an offline camera answers sent=false, offline=true — use a control job to wait for it. At most 500 characters.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam control"
+                ],
+                "summary": "Send a text to one camera now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "VSS device id",
+                        "name": "deviceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the text",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.TextRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.TextResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -1362,6 +2031,160 @@
                 }
             }
         },
+        "dashcam.CommandDTO": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "before": {
+                    "type": "object"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "description": "ok | offline | failed",
+                    "type": "string"
+                },
+                "request": {
+                    "type": "object"
+                },
+                "result": {
+                    "type": "object"
+                }
+            }
+        },
+        "dashcam.ControlJob": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "counts": {
+                    "description": "Cameras per status.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "payload": {
+                    "type": "object"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dashcam.ControlTarget"
+                    }
+                }
+            }
+        },
+        "dashcam.ControlJobAccepted": {
+            "type": "object",
+            "properties": {
+                "cameras": {
+                    "type": "integer"
+                },
+                "job_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.ControlJobRequest": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "content": {
+                    "description": "text: the message, and whether the camera speaks it (else shows it).",
+                    "type": "string"
+                },
+                "device_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_in_minutes": {
+                    "description": "How long to wait for offline cameras; default 1440 (24 h), max 10080 (7 days).",
+                    "type": "integer"
+                },
+                "kind": {
+                    "description": "settings | text | voice_issue | voice_play",
+                    "type": "string",
+                    "example": "text"
+                },
+                "pcm_no": {
+                    "description": "voice_play: the PCM file on the camera to play.",
+                    "type": "string"
+                },
+                "settings": {
+                    "description": "settings: segment -\u003e field -\u003e value, e.g. {\"JTBASE\":{\"gpsinterval1\":\"10\"}}.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "speak": {
+                    "type": "boolean"
+                },
+                "voice_package_no": {
+                    "description": "voice_issue: the voice package (from POST /v1/dashcams/voice-files) to deliver.",
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.ControlTarget": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "device_id": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "result": {
+                    "type": "object"
+                },
+                "status": {
+                    "description": "pending (waiting for the camera) | sending | delivering (voice on its way) | done | failed | expired",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "dashcam.DownloadRequest": {
             "type": "object",
             "properties": {
@@ -1458,6 +2281,83 @@
                 }
             }
         },
+        "dashcam.PutSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "settings": {
+                    "description": "Segment -\u003e field -\u003e value. Only the fields given are changed.",
+                    "type": "object"
+                }
+            }
+        },
+        "dashcam.PutSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "type": "object"
+                },
+                "applied": {
+                    "type": "boolean"
+                },
+                "before": {
+                    "type": "object"
+                },
+                "device_id": {
+                    "type": "string"
+                },
+                "offline": {
+                    "description": "Offline: the camera is not connected to VSS; nothing was changed.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "dashcam.SettingsResponse": {
+            "type": "object",
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                },
+                "offline": {
+                    "description": "Offline: the camera is not connected to VSS; nothing was read.",
+                    "type": "boolean"
+                },
+                "settings": {
+                    "type": "object"
+                }
+            }
+        },
+        "dashcam.TextRequest": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "content": {
+                    "type": "string",
+                    "example": "Mohon istirahat di rest area berikutnya"
+                },
+                "speak": {
+                    "description": "Speak: the camera reads it aloud. false: shown on the camera's screen.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "dashcam.TextResponse": {
+            "type": "object",
+            "properties": {
+                "offline": {
+                    "type": "boolean"
+                },
+                "sent": {
+                    "type": "boolean"
+                }
+            }
+        },
         "dashcam.TrackPoint": {
             "type": "object",
             "properties": {
@@ -1468,6 +2368,45 @@
                     "type": "number"
                 },
                 "time": {
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.VoiceFileDTO": {
+            "type": "object",
+            "properties": {
+                "file_name": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "uploaded_at": {
+                    "type": "string"
+                },
+                "uploaded_by": {
+                    "type": "string"
+                },
+                "voice_package_no": {
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.VoiceUploaded": {
+            "type": "object",
+            "properties": {
+                "voice_package_no": {
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.linkResponse": {
+            "type": "object",
+            "properties": {
+                "url": {
                     "type": "string"
                 }
             }

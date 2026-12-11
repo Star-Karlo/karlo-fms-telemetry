@@ -1,11 +1,12 @@
 // Package dashcam is the telemetry service's VSS front. FMS calls these
 // endpoints; this package calls VSS. FMS never touches VSS directly.
 //
-// It does the three things VSS is needed for on demand:
+// It does these things VSS is needed for on demand:
 //   - list a device's clips for a date (annotated with the coordinate the
 //     dashcam's own GPS reported at that moment)
 //   - pull a chosen clip onto S3 for durable keeping (accident evidence)
 //   - mint a short-lived live/playback URL for the browser to iframe
+//   - send commands to cameras: settings, text, voice, intercom (control.go)
 //
 // Continuous event ingestion (DMS/ADAS/collision over the VSS WebSocket) is a
 // separate concern handled alongside GPS ingest; see events.go.
@@ -51,6 +52,10 @@ type Handler struct {
 	pool    *pgxpool.Pool
 	tracks  *trackCache
 
+	// Control (control.go): nil = the control endpoints are not mounted.
+	ctl     *Control
+	ctlAuth AuthFunc
+
 	// Seams so tests can run the download path without AWS or a database.
 	upload     func(ctx context.Context, bucket, key, path string) error
 	alarmFiles func(ctx context.Context, alarmID string) (deviceID string, files []vss.EvidenceFile, err error)
@@ -91,6 +96,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Post("/v1/dashcams/{deviceId}/download", h.gated(h.startDownload))
 	r.Get("/v1/dashcams/downloads/{jobId}", h.gated(h.downloadStatus))
 	r.Get("/v1/dashcams/alarms", h.gated(h.alarms))
+	if h.ctl != nil {
+		h.controlRoutes(r)
+	}
 }
 
 func (h *Handler) gated(next http.HandlerFunc) http.HandlerFunc {

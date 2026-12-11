@@ -76,3 +76,31 @@ func TestStampSender(t *testing.T) {
 		t.Fatal("empty sender must not stamp an ingest_key")
 	}
 }
+
+func TestAuthorizedControl_OnlyServiceCredentials(t *testing.T) {
+	// keys non-nil stands for "per-device keys exist"; its pool is never
+	// reached because control does not consult it.
+	h := (&Handler{apiKey: "k1", keys: &KeyStore{}, serviceTokens: map[string]struct{}{}}).WithServiceTokens([]string{"tok-a"})
+	mk := func(hdr, val string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/v1/dashcams/D1/text", nil)
+		if hdr != "" {
+			r.Header.Set(hdr, val)
+		}
+		return r
+	}
+	if !h.AuthorizedControl(mk("X-Ingest-Key", "k1")) {
+		t.Fatal("the shared service key must pass")
+	}
+	if !h.AuthorizedControl(mk("Authorization", "Bearer tok-a")) {
+		t.Fatal("a service token must pass")
+	}
+	if h.AuthorizedControl(mk("X-Ingest-Key", "a-device-key")) {
+		t.Fatal("any other ingest key (a device's) must fail")
+	}
+	if h.AuthorizedControl(mk("", "")) {
+		t.Fatal("no credentials must fail")
+	}
+	if !(&Handler{}).AuthorizedControl(mk("", "")) {
+		t.Fatal("unconfigured (local dev) stays open, like every other check")
+	}
+}

@@ -33,11 +33,19 @@ type Fake struct {
 	mu      sync.Mutex
 	seen    map[string]int // event id -> searches that returned it, for the late upload
 	fetched []string       // clip file paths served, in order
+
+	// Control state (control.go): which cameras are offline, each camera's
+	// settings, and every command received.
+	offline  map[string]bool
+	settings map[string]map[string]map[string]any // device -> segment -> field -> value
+	commands []Command
+	voice    map[string]string // voice package no -> callback URL
 }
 
 // New returns a fake serving the given devices.
 func New(devices ...string) *Fake {
-	return &Fake{Devices: devices, seen: map[string]int{}}
+	return &Fake{Devices: devices, seen: map[string]int{}, offline: map[string]bool{},
+		settings: map[string]map[string]map[string]any{}, voice: map[string]string{}}
 }
 
 // Fetched lists the clip file paths served so far.
@@ -77,7 +85,7 @@ func (f *Fake) Handler() http.Handler {
 	mux.HandleFunc("/vss/vehicle/findAll.action", func(w http.ResponseWriter, _ *http.Request) {
 		list := []map[string]any{}
 		for _, d := range f.Devices {
-			list = append(list, map[string]any{"deviceno": d, "devicename": d, "accessmode": 5,
+			list = append(list, map[string]any{"deviceno": d, "devicename": d, "accessmode": f.accessMode(d),
 				"videoencodernumber": 2, "channelname": "Road;Driver"})
 		}
 		env(w, 10000, "Success", map[string]any{"dataList": list})
@@ -85,7 +93,7 @@ func (f *Fake) Handler() http.Handler {
 	mux.HandleFunc("/vss/onoffline/queryMoreDeviceStatus.action", func(w http.ResponseWriter, _ *http.Request) {
 		list := []map[string]any{}
 		for _, d := range f.Devices {
-			list = append(list, map[string]any{"deviceID": d, "accessMode": 5})
+			list = append(list, map[string]any{"deviceID": d, "accessMode": f.accessMode(d)})
 		}
 		env(w, 10000, "Success", list)
 	})
@@ -100,6 +108,7 @@ func (f *Fake) Handler() http.Handler {
 		f.SDPulls.Add(1)
 		env(w, 10007, "no data", nil)
 	})
+	f.controlRoutes(mux)
 	mux.HandleFunc("/files/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/files/expired/") {
 			http.Error(w, "token expired", http.StatusForbidden)

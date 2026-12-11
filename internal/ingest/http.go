@@ -62,6 +62,24 @@ func (h *Handler) AuthorizedRead(r *http.Request) bool {
 	return false
 }
 
+// AuthorizedControl reports whether a request may send commands to cameras
+// (the dashcam control endpoints): the legacy shared key fms-backend sends, or
+// a platform service token. A device's own ingest_key is NOT enough — a
+// tracker's key must not be able to change a camera's settings or talk into a
+// cab. Open, like every other check, only when no key is configured (local dev).
+func (h *Handler) AuthorizedControl(r *http.Request) bool {
+	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		if _, ok := h.serviceTokens[strings.TrimSpace(tok)]; ok {
+			return true
+		}
+	}
+	if h.apiKey == "" && h.keys == nil {
+		return true
+	}
+	presented := r.Header.Get("X-Ingest-Key")
+	return h.apiKey != "" && presented != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(h.apiKey)) == 1
+}
+
 // authorized reports whether the request may write telemetry. A request passes
 // with either the legacy shared secret or any active ingest_key row, so issuing
 // and revoking individual keys never disturbs existing senders.

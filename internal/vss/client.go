@@ -268,11 +268,17 @@ func (c *Client) invalidate() {
 // postRaw performs one JSON POST and unwraps the envelope, without the token
 // dance — used by login itself.
 func (c *Client) postRaw(ctx context.Context, path string, body []byte) (json.RawMessage, error) {
+	return c.postBody(ctx, path, body, "application/json")
+}
+
+// postBody is postRaw with a caller-chosen content type (the voice upload is
+// multipart).
+func (c *Client) postBody(ctx context.Context, path string, body []byte, contentType string) (json.RawMessage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.cfg.BaseURL, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("vss %s: %w", path, err)
@@ -300,14 +306,7 @@ func (c *Client) postRaw(ctx context.Context, path string, body []byte) (json.Ra
 // post calls an authenticated endpoint, retrying once through a fresh login if
 // the token had expired. `params` is merged with the token.
 func (c *Client) post(ctx context.Context, path string, params map[string]any) (json.RawMessage, error) {
-	if !c.cfg.Enabled() {
-		return nil, ErrNotConfigured
-	}
-	attempt := func() (json.RawMessage, error) {
-		tok, err := c.Token(ctx)
-		if err != nil {
-			return nil, err
-		}
+	return c.authed(ctx, func(tok string) (json.RawMessage, error) {
 		merged := make(map[string]any, len(params)+1)
 		for k, v := range params {
 			merged[k] = v
@@ -318,6 +317,22 @@ func (c *Client) post(ctx context.Context, path string, params map[string]any) (
 			return nil, err
 		}
 		return c.postRaw(ctx, path, body)
+	})
+}
+
+// authed runs one call that needs the token, with post's token refresh and
+// throttle backoff. call builds and sends the request from the token it is
+// given, so a retry after a fresh login re-sends with the new one.
+func (c *Client) authed(ctx context.Context, call func(tok string) (json.RawMessage, error)) (json.RawMessage, error) {
+	if !c.cfg.Enabled() {
+		return nil, ErrNotConfigured
+	}
+	attempt := func() (json.RawMessage, error) {
+		tok, err := c.Token(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return call(tok)
 	}
 	// One refresh-and-retry when the token aged out between calls.
 	withTokenRetry := func() (json.RawMessage, error) {
