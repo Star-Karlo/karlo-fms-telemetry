@@ -45,6 +45,109 @@ definitions:
       stop:
         type: string
     type: object
+  dashcam.AlertVoiceDelivery:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      package_id:
+        type: string
+      retries:
+        type: integer
+      state:
+        description: sending | paused, as VSS keeps it.
+        type: string
+    type: object
+  dashcam.AlertVoiceDeliveryCreated:
+    properties:
+      created_at:
+        type: string
+      device_ids:
+        items:
+          type: string
+        type: array
+      expires_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      package_id:
+        type: string
+      retries:
+        type: integer
+      state:
+        description: sending | paused, as VSS keeps it.
+        type: string
+    type: object
+  dashcam.AlertVoiceDeliveryStatus:
+    properties:
+      created_at:
+        type: string
+      devices:
+        description: Each camera's progress as VSS reports it; VSS's own fields, passed
+          through.
+        items:
+          type: object
+        type: array
+      expires_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      package_id:
+        type: string
+      retries:
+        type: integer
+      state:
+        description: sending | paused, as VSS keeps it.
+        type: string
+    type: object
+  dashcam.AlertVoiceFile:
+    properties:
+      name:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  dashcam.AlertVoicePackage:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      file_name:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  dashcam.AlertVoiceUploaded:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      file_name:
+        type: string
+      files:
+        items:
+          $ref: '#/definitions/dashcam.AlertVoiceFile'
+        type: array
+      id:
+        type: string
+      name:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
   dashcam.Catalog:
     properties:
       aliases:
@@ -241,6 +344,28 @@ definitions:
         type: string
       updated_at:
         type: string
+    type: object
+  dashcam.DeliverAlertVoiceRequest:
+    properties:
+      actor:
+        example: fms:user:42
+        type: string
+      device_ids:
+        example:
+        - "2595003744"
+        items:
+          type: string
+        type: array
+      expires_in_hours:
+        description: How long VSS keeps trying an offline camera. Default 72, at most
+          720.
+        example: 72
+        type: integer
+      retries:
+        description: Failed attempts per camera before VSS gives up. Default 3, at
+          most 10.
+        example: 3
+        type: integer
     type: object
   dashcam.DownloadRequest:
     properties:
@@ -1533,6 +1658,276 @@ paths:
       summary: Dashcam alarms since an id (for FMS to poll)
       tags:
       - dashcams
+  /v1/dashcams/alert-voice-deliveries:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dashcam.AlertVoiceDelivery'
+            type: array
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Alert voice deliveries on VSS
+      tags:
+      - dashcam alert voice
+  /v1/dashcams/alert-voice-deliveries/{deliveryId}:
+    delete:
+      description: Cameras that already received the package keep it; the rest no
+        longer get it.
+      parameters:
+      - description: delivery id
+        in: path
+        name: deliveryId
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: query
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Stop and remove an alert voice delivery
+      tags:
+      - dashcam alert voice
+    get:
+      description: devices is VSS's own per-camera progress, passed through as VSS
+        reports it.
+      parameters:
+      - description: delivery id
+        in: path
+        name: deliveryId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashcam.AlertVoiceDeliveryStatus'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: One alert voice delivery, with each camera's progress
+      tags:
+      - dashcam alert voice
+  /v1/dashcams/alert-voice-packages:
+    get:
+      description: The CustomVoice.tar packages uploaded for cameras. A package changes
+        the voice a camera speaks on its own alerts (phone call, smoking, ...); see
+        POST /v1/dashcams/alert-voice-packages.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dashcam.AlertVoicePackage'
+            type: array
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Alert voice packages stored on VSS
+      tags:
+      - dashcam alert voice
+    post:
+      consumes:
+      - multipart/form-data
+      description: |-
+        Stores a .tar of voice files on VSS, as CustomVoice.tar (the name the camera looks for), whatever the uploaded file is called. Sent to cameras with POST /v1/dashcams/alert-voice-packages/{packageId}/deliveries, it replaces the voices the camera speaks on its own alerts (MC30 manual §6.2.8, "customized voice package").
+
+        Which file inside is which alert, and the audio format, are Howen's to define: get the stock package or file list from Howen first. Telemetry checks only that the .tar is readable and has files in it, and answers with the files it found. Uploading touches no camera. At most 20 MB; the name must be unique.
+      parameters:
+      - description: the voice package (.tar)
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: a unique name people will recognise, e.g. Karlo Bahasa v1
+        in: formData
+        name: name
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: formData
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dashcam.AlertVoiceUploaded'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: a package with this name exists
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Upload an alert voice package
+      tags:
+      - dashcam alert voice
+  /v1/dashcams/alert-voice-packages/{packageId}:
+    delete:
+      description: Removes the stored package. Cameras that already received it keep
+        their voices.
+      parameters:
+      - description: package id
+        in: path
+        name: packageId
+        required: true
+        type: string
+      - description: who asked, e.g. fms:user:42
+        in: query
+        name: actor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Delete an alert voice package from VSS
+      tags:
+      - dashcam alert voice
+  /v1/dashcams/alert-voice-packages/{packageId}/deliveries:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Creates a VSS delivery task: VSS sends the package to each camera, now if it is online, otherwise when it next connects, until the delivery expires. Once a camera has it, its own alerts speak the package's voices. Each camera is written to its command log (kind alert_voice_package).
+
+        Try one camera first: a package the camera does not understand can leave its alerts silent or wrong, and the way back is the stock package from Howen. device_ids must be listed one by one (at most 500); there is no "all cameras".
+      parameters:
+      - description: package id
+        in: path
+        name: packageId
+        required: true
+        type: string
+      - description: cameras and retry window
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dashcam.DeliverAlertVoiceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dashcam.AlertVoiceDeliveryCreated'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: no such package
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: no database to record it
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Send an alert voice package to cameras
+      tags:
+      - dashcam alert voice
   /v1/dashcams/control-jobs:
     post:
       consumes:

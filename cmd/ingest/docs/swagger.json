@@ -176,6 +176,420 @@
                 }
             }
         },
+        "/v1/dashcams/alert-voice-deliveries": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "Alert voice deliveries on VSS",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dashcam.AlertVoiceDelivery"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/alert-voice-deliveries/{deliveryId}": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "devices is VSS's own per-camera progress, passed through as VSS reports it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "One alert voice delivery, with each camera's progress",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "delivery id",
+                        "name": "deliveryId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.AlertVoiceDeliveryStatus"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Cameras that already received the package keep it; the rest no longer get it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "Stop and remove an alert voice delivery",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "delivery id",
+                        "name": "deliveryId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/alert-voice-packages": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "The CustomVoice.tar packages uploaded for cameras. A package changes the voice a camera speaks on its own alerts (phone call, smoking, ...); see POST /v1/dashcams/alert-voice-packages.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "Alert voice packages stored on VSS",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dashcam.AlertVoicePackage"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Stores a .tar of voice files on VSS, as CustomVoice.tar (the name the camera looks for), whatever the uploaded file is called. Sent to cameras with POST /v1/dashcams/alert-voice-packages/{packageId}/deliveries, it replaces the voices the camera speaks on its own alerts (MC30 manual §6.2.8, \"customized voice package\").\n\nWhich file inside is which alert, and the audio format, are Howen's to define: get the stock package or file list from Howen first. Telemetry checks only that the .tar is readable and has files in it, and answers with the files it found. Uploading touches no camera. At most 20 MB; the name must be unique.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "Upload an alert voice package",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "the voice package (.tar)",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "a unique name people will recognise, e.g. Karlo Bahasa v1",
+                        "name": "name",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.AlertVoiceUploaded"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "a package with this name exists",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/alert-voice-packages/{packageId}": {
+            "delete": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Removes the stored package. Cameras that already received it keep their voices.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "Delete an alert voice package from VSS",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "package id",
+                        "name": "packageId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "who asked, e.g. fms:user:42",
+                        "name": "actor",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dashcams/alert-voice-packages/{packageId}/deliveries": {
+            "post": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Creates a VSS delivery task: VSS sends the package to each camera, now if it is online, otherwise when it next connects, until the delivery expires. Once a camera has it, its own alerts speak the package's voices. Each camera is written to its command log (kind alert_voice_package).\n\nTry one camera first: a package the camera does not understand can leave its alerts silent or wrong, and the way back is the stock package from Howen. device_ids must be listed one by one (at most 500); there is no \"all cameras\".",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashcam alert voice"
+                ],
+                "summary": "Send an alert voice package to cameras",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "package id",
+                        "name": "packageId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "cameras and retry window",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.DeliverAlertVoiceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dashcam.AlertVoiceDeliveryCreated"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "no such package",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "no database to record it",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dashcams/control-jobs": {
             "post": {
                 "security": [
@@ -2271,6 +2685,160 @@
                 }
             }
         },
+        "dashcam.AlertVoiceDelivery": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "package_id": {
+                    "type": "string"
+                },
+                "retries": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "sending | paused, as VSS keeps it.",
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.AlertVoiceDeliveryCreated": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "device_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "package_id": {
+                    "type": "string"
+                },
+                "retries": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "sending | paused, as VSS keeps it.",
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.AlertVoiceDeliveryStatus": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "devices": {
+                    "description": "Each camera's progress as VSS reports it; VSS's own fields, passed through.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "package_id": {
+                    "type": "string"
+                },
+                "retries": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "sending | paused, as VSS keeps it.",
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.AlertVoiceFile": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dashcam.AlertVoicePackage": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "dashcam.AlertVoiceUploaded": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dashcam.AlertVoiceFile"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "dashcam.Catalog": {
             "type": "object",
             "properties": {
@@ -2548,6 +3116,34 @@
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "dashcam.DeliverAlertVoiceRequest": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "device_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2595003744"
+                    ]
+                },
+                "expires_in_hours": {
+                    "description": "How long VSS keeps trying an offline camera. Default 72, at most 720.",
+                    "type": "integer",
+                    "example": 72
+                },
+                "retries": {
+                    "description": "Failed attempts per camera before VSS gives up. Default 3, at most 10.",
+                    "type": "integer",
+                    "example": 3
                 }
             }
         },

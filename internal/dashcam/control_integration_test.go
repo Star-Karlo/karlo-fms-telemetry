@@ -1,9 +1,11 @@
 package dashcam
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -225,5 +227,83 @@ func TestRawWriteOfUnknownFieldIs400(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("code %d; want 400", resp.StatusCode)
+	}
+}
+
+// An alert voice package goes to the listed cameras through one VSS delivery
+// task, and each camera gets a command log row.
+func TestAlertVoiceDeliveryIsAudited(t *testing.T) {
+	_, fake, api, pool := controlDB(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("name", "test voice")
+	_ = mw.WriteField("actor", "test:u1")
+	fw, _ := mw.CreateFormFile("file", "voice.tar")
+	_, _ = fw.Write(voiceTar(t, "call.pcm"))
+	_ = mw.Close()
+	resp, err := http.Post(api+"/v1/dashcams/alert-voice-packages", mw.FormDataContentType(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pkg AlertVoiceUploaded
+	_ = json.NewDecoder(resp.Body).Decode(&pkg)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload: code %d", resp.StatusCode)
+	}
+
+	post := func(body string) *http.Response {
+		t.Helper()
+		resp, err := http.Post(api+"/v1/dashcams/alert-voice-packages/"+pkg.ID+"/deliveries", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	// A camera VSS does not know is refused before anything is sent.
+	resp = post(`{"actor":"test:u1","device_ids":["TCAM1","NOPE"]}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || len(fake.Tasks()) != 0 {
+		t.Fatalf("unknown camera: code %d, %d tasks", resp.StatusCode, len(fake.Tasks()))
+	}
+	resp = post(`{"actor":"test:u1","device_ids":["TCAM1","TCAM2","TCAM1"],"expires_in_hours":24,"retries":5}`)
+	var got AlertVoiceDeliveryCreated
+	_ = json.NewDecoder(resp.Body).Decode(&got)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || got.ID == "" || got.State != "sending" || len(got.DeviceIDs) != 2 {
+		t.Fatalf("deliver: code %d %+v", resp.StatusCode, got)
+	}
+	tasks := fake.Tasks()
+	if len(tasks) != 1 || tasks[0].Retries != 5 || len(tasks[0].Devices) != 2 || len(tasks[0].Expires) != len("2006-01-02 15:04:05") {
+		t.Fatalf("VSS tasks %+v", tasks)
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM dashcam_commands WHERE kind = 'alert_voice_package' AND actor = 'test:u1' AND outcome = 'ok'
+		 AND request->>'delivery_id' = $1`, got.ID).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("audit rows %d %v; want one per camera", n, err)
+	}
+
+	// Each camera's progress, then the delivery removed.
+	resp, err = http.Get(api + "/v1/dashcams/alert-voice-deliveries/" + got.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status AlertVoiceDeliveryStatus
+	_ = json.NewDecoder(resp.Body).Decode(&status)
+	resp.Body.Close()
+	var devices []map[string]any
+	_ = json.Unmarshal(status.Devices, &devices)
+	if resp.StatusCode != http.StatusOK || len(devices) != 2 {
+		t.Fatalf("status: code %d %s", resp.StatusCode, status.Devices)
+	}
+	req, _ := http.NewRequest(http.MethodDelete, api+"/v1/dashcams/alert-voice-deliveries/"+got.ID+"?actor=test:u1", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || len(fake.Tasks()) != 0 {
+		t.Fatalf("delete: code %d, %d tasks", resp.StatusCode, len(fake.Tasks()))
 	}
 }

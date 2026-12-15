@@ -171,7 +171,10 @@ control which camera before it calls; this service records the actor.
 | `GET /v1/dashcams/{id}/listen?channel=&actor=` | Listen-only page (`RealListen.html`) |
 | `POST /v1/dashcams/control-jobs` | One command (settings, text, voice delivery, voice playback) to up to 1,000 cameras, queued |
 | `GET /v1/dashcams/control-jobs/{jobId}` | Each camera's state in a job |
-| `GET`, `POST /v1/dashcams/voice-files`, `DELETE /v1/dashcams/voice-files/{no}` | Voice packages (`.tar` of PCM files) on VSS |
+| `GET`, `POST /v1/dashcams/voice-files`, `DELETE /v1/dashcams/voice-files/{no}` | Voice packages (`.tar` of PCM files) on VSS, played when the platform says |
+| `GET`, `POST /v1/dashcams/alert-voice-packages`, `DELETE /v1/dashcams/alert-voice-packages/{id}` | Alert voice packages (`CustomVoice.tar`) on VSS: the voices a camera speaks on its own alerts |
+| `POST /v1/dashcams/alert-voice-packages/{id}/deliveries` | Sends an alert voice package to listed cameras through one VSS delivery task |
+| `GET /v1/dashcams/alert-voice-deliveries`, `GET`, `DELETE /v1/dashcams/alert-voice-deliveries/{id}` | Deliveries, each camera's progress, stop and remove |
 | `GET /v1/dashcams/{id}/commands` | The camera's command log |
 
 - **The camera must be online.** A direct call to an offline camera answers
@@ -196,6 +199,20 @@ control which camera before it calls; this service records the actor.
   against), VSS web's parameter pages for labels, options and ranges, and the
   Howen MC30-01H manual for meanings. Where none gives a range, the entry's
   note says the range is Karlo's.
+- **Alert voice packages** change what the camera says on its own alerts
+  (phone call, smoking, ...); voice files are what the platform tells it to
+  play. A package is stored on VSS as `CustomVoice.tar`, the name the MC30
+  looks for (MC30 manual §6.2.8, VSS manual §2.7.4.2–3), and sent by a VSS
+  "device file package" task: VSS delivers to each listed camera when it is
+  online and retries until the delivery expires (default 72 h, at most 30
+  days; 3 failed attempts per camera by default). Cameras are listed one by
+  one, at most 500, each must be known to VSS, and each gets a command log row
+  (`alert_voice_package`). What goes inside the `.tar` (which file is which
+  alert, the audio format) is Howen's and not documented; telemetry checks only
+  that it is a readable tar with files and lists them. Try one camera first:
+  the way back from a package the camera does not understand is Howen's stock
+  package. The `/vss/deviceFilePkg/*` calls are VSS web's own, not in the API
+  PDF; their shapes come from VSS web 2.8's code.
 - **Settings segment names** (`VERSIONINFO`, `JTBASE`, `DMS`, `ADAS`, `SPEED`,
   `GSENSOR`, `STORE`, ...) are the `postKey` values in VSS web's
   `js/parameter/MDVR_web.js`; VSS cannot list them through the API. A read of
