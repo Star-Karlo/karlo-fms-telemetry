@@ -43,6 +43,7 @@ type Fake struct {
 	settings map[string]map[string]map[string]any // device -> segment -> field -> value
 	commands []Command
 	voice    map[string]string // voice package no -> callback URL
+	pkg      pkgState          // device file packages and their deliveries (devicepkg.go)
 }
 
 // New returns a fake serving the given devices.
@@ -116,6 +117,7 @@ func (f *Fake) Handler() http.Handler {
 		env(w, 10007, "no data", nil)
 	})
 	f.controlRoutes(mux)
+	f.devicePkgRoutes(mux)
 	mux.HandleFunc("/files/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/files/expired/") {
 			http.Error(w, "token expired", http.StatusForbidden)

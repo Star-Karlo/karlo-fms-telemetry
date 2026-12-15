@@ -100,6 +100,7 @@ func (h *Handler) Routes(r chi.Router) {
 	if h.ctl != nil {
 		h.controlRoutes(r)
 		h.catalogRoutes(r)
+		h.alertVoiceRoutes(r)
 	}
 }
 
