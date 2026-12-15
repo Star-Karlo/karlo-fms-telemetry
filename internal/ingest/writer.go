@@ -58,8 +58,9 @@ ON CONFLICT (imei) DO UPDATE SET
   -- or CAN only include it while the engine runs; the "on stop" records
   -- omit it, and the current-state row would show a truck with no fuel
   -- sensor every night. Keep the last reading (and _fuel_at, stamped by the
-  -- writer when a reading arrives) until a fresher one replaces it. The
-  -- history rows stay raw.
+  -- writer when a reading arrives) until a fresher one replaces it. A CAN
+  -- level the gauge could not be believed on (canfuel.go) is left off this
+  -- row for the same reason; in history it is null.
   --
   -- _state_since: when the truck's drive state (moving / idle / parking)
   -- last changed, so a consumer can say "idle for 40 min" without walking
@@ -85,10 +86,11 @@ WHERE excluded.time > latest.time`
 var fuelKeys = []string{"Fuel Level", "Fuel Level (CAN)"}
 
 // stampFuel adds _fuel_at (the fix time, RFC3339 UTC) when the reading
-// carries a fuel level, so a carried-forward value can say how old it is.
+// carries a fuel level, so a carried-forward value can say how old it is. A
+// level nulled by judgeCANFuel is not a reading and gets no stamp.
 func stampFuel(md map[string]any, at time.Time) map[string]any {
 	for _, k := range fuelKeys {
-		if _, ok := md[k]; ok {
+		if md[k] != nil {
 			out := make(map[string]any, len(md)+1)
 			for kk, vv := range md {
 				out[kk] = vv
@@ -107,15 +109,28 @@ func (w *Writer) WriteBatch(ctx context.Context, rows []Row) error {
 
 	// _state_since (see upsertLatestSQL): every reading is stamped with its
 	// own fix time; the upsert keeps the older stamp while the drive state
-	// holds. History rows are written without it.
-	stateSince := func(md map[string]any, at time.Time) map[string]any {
-		out := make(map[string]any, len(md)+1)
+	// holds. History rows are written without it, and without _engine_since.
+	//
+	// A nulled CAN fuel level is left off the current-state row, so the upsert
+	// carries the last usable level forward instead of showing a parked truck
+	// with no fuel. The history row keeps the null.
+	currentState := func(md map[string]any, at time.Time, eng engineState) map[string]any {
+		out := make(map[string]any, len(md)+2)
 		for k, v := range md {
+			if k == canFuelKey && v == nil {
+				continue
+			}
 			out[k] = v
 		}
 		out["_state_since"] = at.UTC().Format(time.RFC3339)
+		if !eng.since.IsZero() {
+			out[metaEngineSince] = eng.since.UTC().Format(time.RFC3339)
+		}
 		return out
 	}
+
+	states, known := w.engineStates(ctx, rows)
+	judged, engines := judgeBatch(rows, states, known)
 
 	// History only accepts fixes inside the partition window (retention
 	// days back, a few days ahead — partition_maintenance keeps 8 and 3).
@@ -132,13 +147,13 @@ func (w *Writer) WriteBatch(ctx context.Context, rows []Row) error {
 
 	batch := &pgx.Batch{}
 	queued := 0
-	for _, r := range rows {
-		stamped := stampFuel(r.Reading.Metadata, r.Reading.GPSTime)
+	for i, r := range rows {
+		stamped := stampFuel(judged[i], r.Reading.GPSTime)
 		meta, err := json.Marshal(stamped)
 		if err != nil {
 			return fmt.Errorf("marshal metadata: %w", err)
 		}
-		latestMeta, err := json.Marshal(stateSince(stamped, r.Reading.GPSTime))
+		latestMeta, err := json.Marshal(currentState(stamped, r.Reading.GPSTime, engines[i]))
 		if err != nil {
 			return fmt.Errorf("marshal metadata: %w", err)
 		}
