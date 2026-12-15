@@ -184,7 +184,7 @@ type IngestResult struct {
 // handleIngest godoc
 //
 //	@Summary		Ingest device telemetry (single reading or batch array)
-//	@Description	Accepts all readings, reverse-geocodes each to kecamatan/kota/provinsi, and stores them to the telemetry hypertable keyed by IMEI. Send one GenericReading object or a JSON array of them. Fields map to telemetry columns except those noted "-> metadata" (stored in the metadata jsonb). The name of the X-Ingest-Key that presented the batch is recorded as `metadata.ingest_key`, so each stored reading says which sender supplied it.
+//	@Description	Accepts all readings, reverse-geocodes each to kecamatan/kota/provinsi, and stores them to the telemetry hypertable keyed by IMEI. Send one GenericReading object or a JSON array of them. Fields map to telemetry columns except those noted "-> metadata" (stored in the metadata jsonb). The name of the X-Ingest-Key that presented the batch is recorded as `metadata.ingest_key`, so each stored reading says which sender supplied it. `Fuel Level (CAN)` is stored as null, with the reason in `metadata._fuel_null`, while the engine is off (`engine_off`) or has run for less than 2 minutes (`engine_starting`); every other field is stored as sent.
 //	@Tags			ingest
 //	@Accept			json
 //	@Produce		json

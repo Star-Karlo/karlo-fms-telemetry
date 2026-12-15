@@ -39,6 +39,30 @@ Tracking-first (the vehicle/asset registry was removed for now — see `0007`):
 - `geofences` — PostGIS polygons.
 - `tenants` — retained for future multi-tenancy (currently unused by telemetry).
 
+### CAN fuel level: null when it cannot be trusted
+
+A truck's own fuel gauge is only true while the engine runs. With the engine
+off it falls back to a resting value (53-56% on K-9467-BF, whatever is in the
+tank). So ingest stores `"Fuel Level (CAN)": null` in `metadata` when:
+
+| `_fuel_null` | Meaning |
+|---|---|
+| `engine_off` | `Engine Speed (CAN)` is under 400 rpm. From 200 rpm it still counts as running if the truck is moving faster than 5 km/h. |
+| `engine_starting` | The engine has run for less than 2 minutes, or started during a silence of more than 10 minutes. |
+
+- Only that one value changes. Position, speed and every other field are stored
+  as sent, and the original level stays in the history row's `_raw`.
+- **Null is not the same as absent.** Null means the truck sent a level that
+  cannot be used. Absent means it sent none.
+- `/v1/live` never shows the null. It keeps the last usable level, and
+  `_fuel_at` says when that was read.
+- Readings with no engine speed beside them, and trackers with their own fuel
+  sensor (`Fuel Level`), are not judged and stay as sent.
+- The tracker's `ignition` is not used: it is often on with the engine off.
+- Rows stored before this rule was released are not changed.
+
+The rule is in `internal/ingest/canfuel.go`.
+
 ### History indexes (`idx_tel_imei_cover`, `idx_tel_imei_history`)
 
 `telemetry` is partitioned by UTC day, and one truck's rows are spread over
