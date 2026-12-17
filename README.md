@@ -292,8 +292,10 @@ fms-backend calls the dashcam endpoints with that key (`TELEMETRY_API_KEY`).
 
 `internal/tracker` reads and changes settings on the Teltonika trackers: how
 often they record while parked and moving and, on the FMB150, whether they send
-Fuel Consumed from the CAN bus. FMS decides who may change which tracker before
-it calls; this service records the `actor`.
+Fuel Consumed from the CAN bus. This service delivers the change and logs it.
+Business rules are FMS's, checked before it calls: who may change which tracker
+(recorded here as `actor`) and which values a customer may choose. Only the
+tracker's own limits are checked here.
 
 The trackers connect to the GPS server (GPS-NEW, in Singapore), not to this
 service. The GPS server asks here every 5 seconds which trackers have a command

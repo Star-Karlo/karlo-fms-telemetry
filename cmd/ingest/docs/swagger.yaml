@@ -913,14 +913,11 @@ definitions:
       label_id:
         example: Jeda rekam saat berjalan
         type: string
-      level:
-        example: advanced
-        type: string
       max:
-        example: 300
+        example: 2592000
         type: integer
       min:
-        example: 10
+        example: 1
         type: integer
       note:
         type: string
@@ -3065,12 +3062,13 @@ paths:
       - tracker settings
   /v1/trackers/settings-catalog:
     get:
-      description: 'The settings Karlo offers for a tracker model, under stable Karlo
+      description: The settings Karlo offers for a tracker model, under stable Karlo
         keys (e.g. report.moving_interval_s), with labels in English and Indonesian,
-        type, unit, range, level (basic: client admins; advanced: Karlo staff) and
-        whether it has been confirmed on a real tracker (unconfirmed settings are
-        read-only). FMB920 and FMC920 share the catalog FMX920. Without model, lists
-        the models that have a catalog. Contacts no tracker.'
+        type, unit, the tracker's own limits and whether it has been confirmed on
+        a real tracker (unconfirmed settings are read-only). What a customer may choose
+        and who may change it are business rules the caller checks. FMB920 and FMC920
+        share the catalog FMX920. Without model, lists the models that have a catalog.
+        Contacts no tracker.
       parameters:
       - description: tracker model, e.g. FMB920
         in: query

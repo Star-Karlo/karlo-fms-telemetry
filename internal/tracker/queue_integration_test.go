@@ -321,7 +321,7 @@ func TestRefusals(t *testing.T) {
 		"bad imei":       {Kind: KindRead, Actor: "test:u", Trackers: []TrackerRef{{IMEI: "123", Model: "FMB920"}}},
 		"listed twice":   {Kind: KindRead, Actor: "test:u", Trackers: []TrackerRef{ok, ok}},
 		"unknown model":  {Kind: KindRead, Actor: "test:u", Trackers: []TrackerRef{{IMEI: imeiA, Model: "X1"}}},
-		"out of range":   {Kind: KindWrite, Actor: "test:u", Trackers: []TrackerRef{ok}, Settings: map[string]any{"report.moving_interval_s": 1}},
+		"out of range":   {Kind: KindWrite, Actor: "test:u", Trackers: []TrackerRef{ok}, Settings: map[string]any{"report.moving_interval_s": 0}},
 		"too long a ttl": {Kind: KindRead, Actor: "test:u", Trackers: []TrackerRef{ok}, ExpiresInMinutes: 99999},
 	} {
 		if code := a.call("POST", "/v1/trackers/settings-jobs", req, nil); code != http.StatusBadRequest {

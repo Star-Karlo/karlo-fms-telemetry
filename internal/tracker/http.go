@@ -126,7 +126,7 @@ type CatalogModelsResponse struct {
 // catalog godoc
 //
 //	@Summary		The settings catalog of a tracker model
-//	@Description	The settings Karlo offers for a tracker model, under stable Karlo keys (e.g. report.moving_interval_s), with labels in English and Indonesian, type, unit, range, level (basic: client admins; advanced: Karlo staff) and whether it has been confirmed on a real tracker (unconfirmed settings are read-only). FMB920 and FMC920 share the catalog FMX920. Without model, lists the models that have a catalog. Contacts no tracker.
+//	@Description	The settings Karlo offers for a tracker model, under stable Karlo keys (e.g. report.moving_interval_s), with labels in English and Indonesian, type, unit, the tracker's own limits and whether it has been confirmed on a real tracker (unconfirmed settings are read-only). What a customer may choose and who may change it are business rules the caller checks. FMB920 and FMC920 share the catalog FMX920. Without model, lists the models that have a catalog. Contacts no tracker.
 //	@Tags			tracker settings
 //	@Produce		json
 //	@Param			model	query		string	false	"tracker model, e.g. FMB920"

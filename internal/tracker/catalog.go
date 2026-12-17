@@ -20,11 +20,10 @@ const (
 	TypeInt  = "int"  // API whole number
 )
 
-// Who may change a setting is decided by master data; Level only labels it.
-const (
-	LevelBasic    = "basic"    // client admins and fleet managers
-	LevelAdvanced = "advanced" // Karlo staff
-)
+// The limits here are the tracker's own. What a customer may choose (SIM cost,
+// offline alerts) and who may change it are business rules: FMS checks them
+// before it calls. This service delivers the change and logs it.
+const maxIntervalS = 2592000 // 30 days; 0 would turn recording by time off
 
 // CatalogEntry is one setting Karlo offers.
 type CatalogEntry struct {
@@ -34,9 +33,8 @@ type CatalogEntry struct {
 	LabelID string `json:"label_id" example:"Jeda rekam saat berjalan"`
 	Type    string `json:"type" example:"int"`
 	Unit    string `json:"unit,omitempty" example:"s"`
-	Min     *int   `json:"min,omitempty" example:"10"`
-	Max     *int   `json:"max,omitempty" example:"300"`
-	Level   string `json:"level" example:"advanced"`
+	Min     *int   `json:"min,omitempty" example:"1"`
+	Max     *int   `json:"max,omitempty" example:"2592000"`
 	// Confirmed: seen working on a real tracker of this model; false = read-only.
 	Confirmed bool   `json:"confirmed"`
 	Note      string `json:"note,omitempty"`
@@ -57,16 +55,14 @@ func ptr(n int) *int { return &n }
 func parkedInterval(confirmed bool) CatalogEntry {
 	return CatalogEntry{Key: "report.parked_interval_s", Group: "report",
 		LabelEN: "Record interval while parked", LabelID: "Jeda rekam saat parkir",
-		Type: TypeInt, Unit: "s", Min: ptr(30), Max: ptr(3600), Level: LevelAdvanced, Confirmed: confirmed,
-		Note:       "The range is Karlo's choice; the tracker takes 0 to 2592000. Longer than the SOP's offline limit raises false offline alerts.",
+		Type: TypeInt, Unit: "s", Min: ptr(1), Max: ptr(maxIntervalS), Confirmed: confirmed,
 		Parameters: []int{10000, 10100, 10200}}
 }
 
 func movingInterval(confirmed bool) CatalogEntry {
 	return CatalogEntry{Key: "report.moving_interval_s", Group: "report",
 		LabelEN: "Record interval while moving", LabelID: "Jeda rekam saat berjalan",
-		Type: TypeInt, Unit: "s", Min: ptr(10), Max: ptr(300), Level: LevelAdvanced, Confirmed: confirmed,
-		Note:       "The range is Karlo's choice; the tracker takes 0 to 2592000. Shorter uses more SIM data.",
+		Type: TypeInt, Unit: "s", Min: ptr(1), Max: ptr(maxIntervalS), Confirmed: confirmed,
 		Parameters: []int{10050, 10150, 10250}}
 }
 
@@ -79,7 +75,7 @@ var catalogs = []*Catalog{
 		parkedInterval(true), movingInterval(true),
 		{Key: "can.fuel_consumed", Group: "can",
 			LabelEN: "Send fuel consumed (CAN)", LabelID: "Kirim data BBM terpakai (CAN)",
-			Type: TypeBool, Level: LevelAdvanced, Confirmed: true,
+			Type: TypeBool, Confirmed: true,
 			Note:       "Only trucks whose CAN bus reports it will send a value.",
 			Parameters: []int{45120}},
 	}},

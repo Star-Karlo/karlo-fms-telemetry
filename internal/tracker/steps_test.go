@@ -42,8 +42,8 @@ func TestToTracker(t *testing.T) {
 		t.Fatalf("got %v %v, want %v", got, err, want)
 	}
 	for _, bad := range []map[string]any{
-		{"report.moving_interval_s": 9.0},
-		{"report.moving_interval_s": 301.0},
+		{"report.moving_interval_s": 0.0},
+		{"report.moving_interval_s": 2592001.0},
 		{"report.moving_interval_s": 60.5},
 		{"report.moving_interval_s": "60"},
 		{"can.fuel_consumed": 1.0},
