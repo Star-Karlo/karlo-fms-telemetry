@@ -1111,6 +1111,8 @@ definitions:
   tracker.JobRequest:
     properties:
       actor:
+        description: Who asked. Logged with the name of the key used in front, e.g.
+          vanguard-team:budi.
         example: fms:user:42
         type: string
       expires_in_minutes:
@@ -3381,8 +3383,9 @@ securityDefinitions:
     name: X-Gateway-Key
     type: apiKey
   IngestKey:
-    description: Per-vendor ingest key (minted with scripts/ingest-key.sh). Devices
-      use it to POST; every read below requires it too.
+    description: Named key (minted with scripts/ingest-key.sh). Devices use it to
+      POST; every read below requires it too. Changing settings on a camera or tracker
+      needs the shared service key or a named key that may change settings (CONTROL_KEY_NAMES).
     in: header
     name: X-Ingest-Key
     type: apiKey

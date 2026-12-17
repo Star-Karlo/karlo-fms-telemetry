@@ -23,8 +23,8 @@ func controlHandler(t *testing.T, writable ...string) (*Handler, *vsstest.Fake, 
 	t.Cleanup(srv.Close)
 	client := vss.New(vss.Config{BaseURL: srv.URL, Username: "u", Password: "p", PublicURL: "https://vss-web.karlo.id"})
 	h := NewHandler(client, func(*http.Request) bool { return true }, "b", nil, nil).
-		WithControl(NewControl(client, nil, ControlConfig{Writable: writable}), func(r *http.Request) bool {
-			return r.Header.Get("Authorization") == "Bearer svc"
+		WithControl(NewControl(client, nil, ControlConfig{Writable: writable}), func(r *http.Request) (string, bool) {
+			return "svc", r.Header.Get("Authorization") == "Bearer svc"
 		})
 	r := chi.NewRouter()
 	h.Routes(r)

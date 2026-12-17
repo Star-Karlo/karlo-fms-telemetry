@@ -41,6 +41,10 @@ import (
 // than reimplemented so there is one auth path in the service.
 type AuthFunc func(r *http.Request) bool
 
+// ControlAuthFunc reports whether a request may send commands to cameras, and
+// the name of the key it used, for the command log.
+type ControlAuthFunc func(r *http.Request) (name string, ok bool)
+
 // Handler serves the dashcam endpoints.
 type Handler struct {
 	vss     *vss.Client
@@ -54,7 +58,7 @@ type Handler struct {
 
 	// Control (control.go): nil = the control endpoints are not mounted.
 	ctl     *Control
-	ctlAuth AuthFunc
+	ctlAuth ControlAuthFunc
 	models  modelCache // each camera's model, for the settings catalog
 
 	// Seams so tests can run the download path without AWS or a database.

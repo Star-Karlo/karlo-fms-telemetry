@@ -18,8 +18,9 @@ package dashcam
 //
 // WHO MAY DO THIS is FMS's (or Kila's) decision, made before the call: this
 // service is tenant-agnostic. The control endpoints therefore accept only the
-// shared service key or a platform service token — never a device's own
-// ingest key (see ingest.Handler.AuthorizedControl).
+// shared service key, a platform service token or an ingest key named in
+// CONTROL_KEY_NAMES — never a device's own ingest key (see
+// ingest.Handler.AuthorizedControl). The logged actor starts with that key's name.
 //
 // SETTINGS SAFETY: a settings write may only touch segments listed in
 // VSS_SETTINGS_WRITABLE ("*" = any). Empty = no writes at all. The segments in

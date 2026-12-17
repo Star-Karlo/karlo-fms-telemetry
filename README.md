@@ -177,10 +177,11 @@ On RDS the table is created with `telmigrate dashcamobd`. Until that has run,
 the service logs one line and retries every 10 minutes, so no restart is needed.
 
 **Commands to the cameras** (`internal/dashcam/control.go`). These endpoints
-accept only the shared service key (`X-Ingest-Key`, the one fms-backend sends)
-or a platform service token. A tracker's own ingest key is refused. Every call
-names an `actor` (who asked, e.g. `fms:user:42`). FMS or Kila decides who may
-control which camera before it calls; this service records the actor.
+accept only the shared service key (`X-Ingest-Key`, the one fms-backend sends),
+a platform service token, or a named key that may change settings (see "Named
+keys" below). Any other key, such as a tracker's, is refused. Every call names
+an `actor` (who asked, e.g. `fms:user:42`). FMS or Kila decides who may control
+which camera before it calls; this service records the actor.
 
 | Endpoint | What it does |
 |---|---|
@@ -311,8 +312,8 @@ back. It decides nothing except its own allow lists, so no port is opened on it.
 | `GET /v1/trackers/{imei}/settings-history` | service | Who asked what, the values before and after, how it ended |
 | `GET /v1/tracker-gateway/waiting`, `POST .../claim`, `POST .../results` | gateway | For the GPS server only |
 
-"service" is the shared key fms-backend sends or a platform service token, never
-a tracker's own ingest key. "gateway" is `X-Gateway-Key` = `TRACKER_GATEWAY_KEY`,
+"service" is the shared key fms-backend sends, a platform service token or a
+named key that may change settings, never a tracker's own ingest key. "gateway" is `X-Gateway-Key` = `TRACKER_GATEWAY_KEY`,
 at least 32 characters; without it tracker settings answer 503.
 
 ```bash
@@ -373,6 +374,28 @@ two sections above write, so any key that may read telemetry may call it.
   Configurator, and commands sent with `scripts/commands.py` on the GPS server
   (those are only in that server's journal). A `before` that differs from the
   previous row's `after` is the sign of one.
+
+### Named keys (`X-Ingest-Key`)
+
+Each sender, service or team has its own key, made with
+`scripts/ingest-key.sh create <name>`. The key itself goes to SSM
+`/karlo-fms/ingest-key-<name>`; the database keeps only its hash. `list` shows
+every key and when it was last used; `revoke <id>` switches one off within 60 s
+without touching the others.
+
+| Key | Send positions, read | Change settings, send commands |
+|---|---|---|
+| A name in `CONTROL_KEY_NAMES` (default `fms,vanguard-team`, any case) | yes | yes |
+| Any other name (tracker vendors, Kila) | yes | no |
+| The shared `INGEST_API_KEY` | yes | yes |
+
+- The stored `actor` starts with the key that was really used, so a name cannot
+  be borrowed: `budi` on the key `vanguard-team` is logged as `vanguard-team:budi`, and
+  `fms:user:42` on the key `fms` stays as it is. The shared key shows as
+  `shared-env:`, a platform service token as `service-token:`. Rows from before
+  this rule have no such name in front.
+- The name decides what a key may do. Create a key called `fms` or `vanguard-team`
+  only for FMS and for Karlo's developers.
 
 ## Build phases
 

@@ -13,6 +13,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/karlo/fms/internal/caller"
 )
 
 const (
@@ -26,14 +28,15 @@ const (
 // (for the GPS server).
 type Handler struct {
 	queue      *Queue
-	auth       func(*http.Request) bool
+	auth       func(*http.Request) (name string, ok bool)
 	gatewayKey string
 }
 
-// NewHandler serves queue. auth must accept only the shared service key or a
-// platform service token, never a tracker's ingest key. gatewayKey is the GPS
+// NewHandler serves queue. auth must accept only the keys allowed to send
+// commands (ingest.Handler.AuthorizedControl), never a tracker's ingest key, and
+// returns the key's name for the log. gatewayKey is the GPS
 // server's own secret; shorter than 32 characters turns tracker settings off.
-func NewHandler(queue *Queue, auth func(*http.Request) bool, gatewayKey string) *Handler {
+func NewHandler(queue *Queue, auth func(*http.Request) (name string, ok bool), gatewayKey string) *Handler {
 	if len(gatewayKey) < minGatewayKey {
 		log.Printf("tracker settings are off: TRACKER_GATEWAY_KEY needs at least %d characters", minGatewayKey)
 		gatewayKey = ""
@@ -61,11 +64,12 @@ func (h *Handler) Routes(r chi.Router) {
 
 func (h *Handler) requireService(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !h.auth(r) {
-			fail(w, http.StatusUnauthorized, "tracker settings need the service key or a service token")
+		name, ok := h.auth(r)
+		if !ok {
+			fail(w, http.StatusUnauthorized, "tracker settings need the service key, a service token or a key that may change settings")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(caller.With(r.Context(), name)))
 	})
 }
 
@@ -158,7 +162,8 @@ type TrackerRef struct {
 // JobRequest asks to read or change settings on one or more trackers.
 type JobRequest struct {
 	// read | write
-	Kind  string `json:"kind" example:"write"`
+	Kind string `json:"kind" example:"write"`
+	// Who asked. Logged with the name of the key used in front, e.g. vanguard-team:budi.
 	Actor string `json:"actor" example:"fms:user:42"`
 	// 1 to 1000 trackers, each once.
 	Trackers []TrackerRef `json:"trackers"`
@@ -202,7 +207,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, problem)
 		return
 	}
-	id, err := h.queue.createJob(r.Context(), req.Kind, req.Settings, req.Actor, targets, ttl)
+	id, err := h.queue.createJob(r.Context(), req.Kind, req.Settings, caller.Actor(r.Context(), req.Actor), targets, ttl)
 	if err != nil {
 		unavailable(w, "create job", err)
 		return

@@ -211,7 +211,7 @@ func (h *Handler) uploadAlertVoicePackage(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "multipart form with file, name, actor; at most 20 MB"})
 		return
 	}
-	actor, ok := actorOf(w, r.FormValue("actor"))
+	actor, ok := actorOf(w, r, r.FormValue("actor"))
 	if !ok {
 		return
 	}
@@ -272,7 +272,7 @@ func (h *Handler) uploadAlertVoicePackage(w http.ResponseWriter, r *http.Request
 //	@Security	ServiceToken
 //	@Router			/v1/dashcams/alert-voice-packages/{packageId} [delete]
 func (h *Handler) deleteAlertVoicePackage(w http.ResponseWriter, r *http.Request) {
-	actor, ok := actorOf(w, r.URL.Query().Get("actor"))
+	actor, ok := actorOf(w, r, r.URL.Query().Get("actor"))
 	if !ok {
 		return
 	}
@@ -310,7 +310,7 @@ func (h *Handler) deliverAlertVoicePackage(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body must be JSON: actor, device_ids, expires_in_hours, retries"})
 		return
 	}
-	actor, ok := actorOf(w, req.Actor)
+	actor, ok := actorOf(w, r, req.Actor)
 	if !ok {
 		return
 	}
@@ -468,7 +468,7 @@ func (h *Handler) alertVoiceDelivery(w http.ResponseWriter, r *http.Request) {
 //	@Security	ServiceToken
 //	@Router			/v1/dashcams/alert-voice-deliveries/{deliveryId} [delete]
 func (h *Handler) deleteAlertVoiceDelivery(w http.ResponseWriter, r *http.Request) {
-	actor, ok := actorOf(w, r.URL.Query().Get("actor"))
+	actor, ok := actorOf(w, r, r.URL.Query().Get("actor"))
 	if !ok {
 		return
 	}

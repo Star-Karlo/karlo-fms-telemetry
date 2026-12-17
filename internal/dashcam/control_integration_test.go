@@ -52,7 +52,7 @@ func controlDB(t *testing.T) (*Control, *vsstest.Fake, string, *pgxpool.Pool) {
 	t.Cleanup(api.Close)
 	ctl := NewControl(client, pool, ControlConfig{Writable: []string{"SPEED"}, CallbackBase: api.URL, CallbackSecret: "s3cret"})
 	NewHandler(client, func(*http.Request) bool { return true }, "b", nil, pool).
-		WithControl(ctl, func(*http.Request) bool { return true }).Routes(r)
+		WithControl(ctl, func(*http.Request) (string, bool) { return "test", true }).Routes(r)
 	return ctl, fake, api.URL, pool
 }
 
