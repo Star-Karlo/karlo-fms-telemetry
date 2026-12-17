@@ -121,6 +121,29 @@ func CatalogFor(model string) (*Catalog, bool) {
 	return c, ok
 }
 
+// EntryAt returns the setting kept at path in segment, in any model's catalog.
+// For the command log, whose rows do not say the camera's model.
+func EntryAt(segment, path string) (*CatalogEntry, bool) {
+	for _, m := range CatalogModels() {
+		c, _ := CatalogFor(m)
+		for i := range c.Entries {
+			if e := &c.Entries[i]; e.Segment == segment && e.Path == path {
+				return e, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// Value turns what the camera reported into the API's value, or leaves it as it
+// is when the catalog cannot read it.
+func (e *CatalogEntry) Value(raw any) any {
+	if v, err := e.fromCamera(raw); err == nil {
+		return v
+	}
+	return raw
+}
+
 // CatalogModels lists the models with a catalog, aliases left out.
 func CatalogModels() []string {
 	seen := map[*Catalog]bool{}

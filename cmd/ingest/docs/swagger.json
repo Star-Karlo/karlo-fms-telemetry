@@ -8,6 +8,134 @@
     },
     "basePath": "/",
     "paths": {
+        "/v1/command-log": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "One log for all devices, newest first: who read or changed which setting, when, the values asked for, before and after, and how it ended. Camera texts, voices, listen and intercom links are in it too. Use it to trace a wrong setting. Only commands sent through this service are here: changes made in VSS web, FOTA WEB, the Teltonika Configurator, or on the GPS server itself are not. Read only; sends nothing to any device.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "command log"
+                ],
+                "summary": "Every command sent to trackers and cameras",
+                "parameters": [
+                    {
+                        "enum": [
+                            "tracker",
+                            "dashcam"
+                        ],
+                        "type": "string",
+                        "description": "tracker or dashcam",
+                        "name": "source",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "IMEI or camera id, exact",
+                        "name": "device",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "part of who asked, any case",
+                        "name": "actor",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "read",
+                            "write",
+                            "other"
+                        ],
+                        "type": "string",
+                        "description": "read, write or other",
+                        "name": "action",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "pending",
+                            "sending",
+                            "done",
+                            "failed",
+                            "offline",
+                            "expired"
+                        ],
+                        "type": "string",
+                        "description": "how it ended",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "asked at or after this time (RFC3339)",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "asked before this time (RFC3339)",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "rows per page (default 100, max 500)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor of the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/commandlog.Page"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/coverage": {
             "get": {
                 "description": "~1.2km grid cells. metric=signal returns avg GSM signal (0-5) + dead-zone ratio (provider is a comma-separated subset, combined); metric=terrain returns ruggedness (metres of elevation change per km driven); metric=altitude returns mean elevation in metres. Optional bbox=minLon,minLat,maxLon,maxLat.",
@@ -2571,6 +2699,14 @@
         },
         "/v1/stats/daily": {
             "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Pre-aggregated daily rollup: seconds moving/idle/parked, distance, max speed. Days are Asia/Jakarta.",
                 "produces": [
                     "application/json"
@@ -2613,6 +2749,15 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -3078,6 +3223,136 @@
         }
     },
     "definitions": {
+        "commandlog.Change": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "type": "integer",
+                    "example": 60
+                },
+                "before": {
+                    "description": "null when never read. A tracker holding different values per network\ngives an object, parameter ID -\u003e value.",
+                    "type": "integer",
+                    "example": 90
+                },
+                "key": {
+                    "description": "Karlo key; the camera's own SEGMENT.field when Karlo has no key for it.",
+                    "type": "string",
+                    "example": "report.moving_interval_s"
+                },
+                "label_en": {
+                    "type": "string",
+                    "example": "Record interval while moving"
+                },
+                "label_id": {
+                    "type": "string",
+                    "example": "Jeda rekam saat berjalan"
+                },
+                "requested": {
+                    "description": "null when nobody asked for this change.",
+                    "type": "integer",
+                    "example": 60
+                },
+                "unit": {
+                    "type": "string",
+                    "example": "s"
+                }
+            }
+        },
+        "commandlog.Entry": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "other: a text, a voice, or a listen or intercom link.",
+                    "type": "string",
+                    "enum": [
+                        "read",
+                        "write",
+                        "other"
+                    ]
+                },
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/commandlog.Change"
+                    }
+                },
+                "device_id": {
+                    "type": "string",
+                    "example": "352016700082894"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "tracker-12"
+                },
+                "job_id": {
+                    "type": "string",
+                    "example": "ts_0123456789abcdef"
+                },
+                "kind": {
+                    "type": "string",
+                    "example": "settings"
+                },
+                "model": {
+                    "description": "Trackers only.",
+                    "type": "string",
+                    "example": "FMX920"
+                },
+                "requested_at": {
+                    "type": "string",
+                    "example": "2026-12-17T06:12:25Z"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "tracker",
+                        "dashcam"
+                    ]
+                },
+                "status": {
+                    "description": "done: the device answered; a settings write was read back.",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "sending",
+                        "done",
+                        "failed",
+                        "offline",
+                        "expired"
+                    ]
+                },
+                "text": {
+                    "description": "The message, for a text sent to a camera.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "example": "2026-12-17T06:12:38Z"
+                }
+            }
+        },
+        "commandlog.Page": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/commandlog.Entry"
+                    }
+                },
+                "next_cursor": {
+                    "description": "Pass as cursor for the next page; null on the last one.",
+                    "type": "string"
+                }
+            }
+        },
         "dashcam.AlarmDTO": {
             "type": "object",
             "properties": {
