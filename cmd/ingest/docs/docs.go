@@ -2629,6 +2629,459 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/v1/tracker-gateway/claim": {
+            "post": {
+                "security": [
+                    {
+                        "GatewayKey": []
+                    }
+                ],
+                "description": "At most one command per tracker. Every command must be reported with POST /v1/tracker-gateway/results within 3 minutes, or it goes back in the queue.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker gateway"
+                ],
+                "summary": "Take the next command of each tracker (GPS server only)",
+                "parameters": [
+                    {
+                        "description": "trackers connected now, at most 1000",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tracker.IMEIList"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.ClaimResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tracker-gateway/results": {
+            "post": {
+                "security": [
+                    {
+                        "GatewayKey": []
+                    }
+                ],
+                "description": "The answer may hold the next command for the same tracker (a write is three commands). next is null when there is none.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker gateway"
+                ],
+                "summary": "Report what a command did (GPS server only)",
+                "parameters": [
+                    {
+                        "description": "the result",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tracker.CommandResult"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.ResultResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "410": {
+                        "description": "reported before, or too late",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tracker-gateway/waiting": {
+            "get": {
+                "security": [
+                    {
+                        "GatewayKey": []
+                    }
+                ],
+                "description": "The GPS server asks every few seconds, then claims the commands of the trackers connected to it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker gateway"
+                ],
+                "summary": "Trackers with a command waiting (GPS server only)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.IMEIList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/trackers/settings-catalog": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "The settings Karlo offers for a tracker model, under stable Karlo keys (e.g. report.moving_interval_s), with labels in English and Indonesian, type, unit, range, level (basic: client admins; advanced: Karlo staff) and whether it has been confirmed on a real tracker (unconfirmed settings are read-only). FMB920 and FMC920 share the catalog FMX920. Without model, lists the models that have a catalog. Contacts no tracker.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker settings"
+                ],
+                "summary": "The settings catalog of a tracker model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "tracker model, e.g. FMB920",
+                        "name": "model",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.Catalog"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/trackers/settings-jobs": {
+            "post": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Queues the request and returns at once. Each tracker gets it when it is connected to the GPS server. A write reads the old values, writes, and reads again; it is done only when the tracker itself reports the new values. A tracker that already holds them is not written to. A tracker not connected before the job expires is marked expired. Requests to the same tracker run in the order they were made. Poll GET /v1/trackers/settings-jobs/{jobId}; a connected tracker usually takes under 30 seconds.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker settings"
+                ],
+                "summary": "Read or change settings on trackers (queued)",
+                "parameters": [
+                    {
+                        "description": "what to do, and on which trackers",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/tracker.JobRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.JobAccepted"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/trackers/settings-jobs/{jobId}": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker settings"
+                ],
+                "summary": "A settings job and where each tracker stands",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "job id",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.Job"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/trackers/{imei}/settings": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Each setting with the time the tracker reported it. Contacts no tracker: for fresh values, queue a read with POST /v1/trackers/settings-jobs. Empty when the tracker was never read. A change made by someone else (Teltonika Configurator, FOTA WEB, SMS) shows only after the next read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker settings"
+                ],
+                "summary": "A tracker's settings, as it last reported them",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "tracker IMEI",
+                        "name": "imei",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tracker.SettingsResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/trackers/{imei}/settings-history": {
+            "get": {
+                "security": [
+                    {
+                        "IngestKey": []
+                    },
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Every request for the tracker, newest first: who asked, what for, the values before and after, and how it ended.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracker settings"
+                ],
+                "summary": "Who read or changed a tracker's settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "tracker IMEI",
+                        "name": "imei",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "max rows (default 100, max 1000)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/tracker.Target"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -3865,9 +4318,352 @@ const docTemplate = `{
                     "type": "integer"
                 }
             }
+        },
+        "tracker.Catalog": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "FMB920",
+                        "FMC920"
+                    ]
+                },
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.CatalogEntry"
+                    }
+                },
+                "model": {
+                    "type": "string",
+                    "example": "FMX920"
+                }
+            }
+        },
+        "tracker.CatalogEntry": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "description": "Confirmed: seen working on a real tracker of this model; false = read-only.",
+                    "type": "boolean"
+                },
+                "group": {
+                    "type": "string",
+                    "example": "report"
+                },
+                "key": {
+                    "type": "string",
+                    "example": "report.moving_interval_s"
+                },
+                "label_en": {
+                    "type": "string",
+                    "example": "Record interval while moving"
+                },
+                "label_id": {
+                    "type": "string",
+                    "example": "Jeda rekam saat berjalan"
+                },
+                "level": {
+                    "type": "string",
+                    "example": "advanced"
+                },
+                "max": {
+                    "type": "integer",
+                    "example": 300
+                },
+                "min": {
+                    "type": "integer",
+                    "example": 10
+                },
+                "note": {
+                    "type": "string"
+                },
+                "parameters": {
+                    "description": "Parameters are the Teltonika parameter IDs. All get the same value: the\ntracker keeps one per network (home, roaming, unknown), and our SIMs roam.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "example": [
+                        10050,
+                        10150,
+                        10250
+                    ]
+                },
+                "type": {
+                    "type": "string",
+                    "example": "int"
+                },
+                "unit": {
+                    "type": "string",
+                    "example": "s"
+                }
+            }
+        },
+        "tracker.ClaimResponse": {
+            "type": "object",
+            "properties": {
+                "commands": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.Command"
+                    }
+                }
+            }
+        },
+        "tracker.Command": {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "example": "getparam 10050;10150;10250"
+                },
+                "id": {
+                    "description": "ID goes back with the result. It changes with every command.",
+                    "type": "string"
+                },
+                "imei": {
+                    "type": "string",
+                    "example": "350000000000001"
+                }
+            }
+        },
+        "tracker.CommandResult": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "reply": {
+                    "description": "The tracker's answer, or why the GPS server refused.",
+                    "type": "string",
+                    "example": "Param ID:10050 Value:60"
+                },
+                "result": {
+                    "description": "replied | not_connected | busy | no_reply | refused",
+                    "type": "string",
+                    "example": "replied"
+                }
+            }
+        },
+        "tracker.IMEIList": {
+            "type": "object",
+            "properties": {
+                "imeis": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "tracker.Job": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "counts": {
+                    "description": "Trackers per status.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.Target"
+                    }
+                }
+            }
+        },
+        "tracker.JobAccepted": {
+            "type": "object",
+            "properties": {
+                "job_id": {
+                    "type": "string",
+                    "example": "ts_0123456789abcdef"
+                },
+                "trackers": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
+        "tracker.JobRequest": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string",
+                    "example": "fms:user:42"
+                },
+                "expires_in_minutes": {
+                    "description": "How long to wait for trackers that are not connected; default 1440 (24 h), max 10080 (7 days).",
+                    "type": "integer",
+                    "example": 1440
+                },
+                "kind": {
+                    "description": "read | write",
+                    "type": "string",
+                    "example": "write"
+                },
+                "settings": {
+                    "description": "write only: Karlo key -\u003e value.",
+                    "type": "object"
+                },
+                "trackers": {
+                    "description": "1 to 1000 trackers, each once.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.TrackerRef"
+                    }
+                }
+            }
+        },
+        "tracker.ResultResponse": {
+            "type": "object",
+            "properties": {
+                "next": {
+                    "$ref": "#/definitions/tracker.Command"
+                }
+            }
+        },
+        "tracker.SettingValue": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "example": "report.moving_interval_s"
+                },
+                "parameters": {
+                    "description": "Teltonika parameter ID -\u003e value.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "read_at": {
+                    "type": "string",
+                    "example": "2026-12-17T08:00:00Z"
+                },
+                "value": {
+                    "description": "null when the tracker holds different values per network; see parameters.",
+                    "type": "integer",
+                    "example": 60
+                }
+            }
+        },
+        "tracker.SettingsResponse": {
+            "type": "object",
+            "properties": {
+                "imei": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string",
+                    "example": "FMX920"
+                },
+                "settings": {
+                    "description": "Empty when the tracker was never read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.SettingValue"
+                    }
+                }
+            }
+        },
+        "tracker.Target": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "after": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.SettingValue"
+                    }
+                },
+                "attempts": {
+                    "type": "integer"
+                },
+                "before": {
+                    "description": "As first read, and as last read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tracker.SettingValue"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "imei": {
+                    "type": "string"
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "read | write",
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "requested": {
+                    "description": "write only: what was asked for, by Karlo key.",
+                    "type": "object"
+                },
+                "requested_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "pending (waiting for the tracker) | sending | done | failed | expired",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "tracker.TrackerRef": {
+            "type": "object",
+            "properties": {
+                "imei": {
+                    "type": "string",
+                    "example": "350000000000001"
+                },
+                "model": {
+                    "type": "string",
+                    "example": "FMB920"
+                }
+            }
         }
     },
     "securityDefinitions": {
+        "GatewayKey": {
+            "description": "The GPS server's own key, for the tracker gateway endpoints only (TRACKER_GATEWAY_KEY).",
+            "type": "apiKey",
+            "name": "X-Gateway-Key",
+            "in": "header"
+        },
         "IngestKey": {
             "description": "Per-vendor ingest key (minted with scripts/ingest-key.sh). Devices use it to POST; every read below requires it too.",
             "type": "apiKey",

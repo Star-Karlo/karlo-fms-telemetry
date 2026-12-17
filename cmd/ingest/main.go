@@ -14,6 +14,11 @@
 //	@in							header
 //	@name						Authorization
 //	@description				Platform service token as "Bearer <token>" — for peer services (fms-api, TMS business-service) reading telemetry.
+//
+//	@securityDefinitions.apikey	GatewayKey
+//	@in							header
+//	@name						X-Gateway-Key
+//	@description				The GPS server's own key, for the tracker gateway endpoints only (TRACKER_GATEWAY_KEY).
 package main
 
 import (
@@ -36,6 +41,7 @@ import (
 	"github.com/karlo/fms/internal/geocode"
 	"github.com/karlo/fms/internal/gmt"
 	"github.com/karlo/fms/internal/ingest"
+	"github.com/karlo/fms/internal/tracker"
 	"github.com/karlo/fms/internal/vss"
 )
 
@@ -144,6 +150,12 @@ func main() {
 	dashcam.NewHandler(vssClient, h.AuthorizedRead, videoBucket, videoBuckets, pool).
 		WithControl(control, h.AuthorizedControl).Routes(r)
 	go control.Run(ctx)
+
+	// Settings on the GPS trackers. The GPS server collects the commands here
+	// with TRACKER_GATEWAY_KEY; without it the endpoints answer 503.
+	trackers := tracker.NewQueue(pool)
+	tracker.NewHandler(trackers, h.AuthorizedControl, env("TRACKER_GATEWAY_KEY", "")).Routes(r)
+	go trackers.Run(ctx)
 
 	// Coverage/terrain spatial grid: nightly rollup of signal + ruggedness, plus
 	// the read endpoint. Seeds the hot window on startup, then rolls up daily.
