@@ -264,9 +264,9 @@ type SettingValue struct {
 	ReadAt     string            `json:"read_at,omitempty" example:"2026-12-17T08:00:00Z"`
 }
 
-// valuesOf turns reported parameters into settings, leaving out those the
+// ValuesOf turns reported parameters into settings, leaving out those the
 // tracker did not report.
-func valuesOf(model string, params map[string]string) []SettingValue {
+func ValuesOf(model string, params map[string]string) []SettingValue {
 	out := []SettingValue{}
 	c, ok := CatalogFor(model)
 	if !ok {
@@ -332,7 +332,7 @@ FROM tracker_setting_targets t JOIN tracker_setting_jobs j ON j.id = t.job_id `+
 		var before, after map[string]string
 		var created, updated time.Time
 		err := row.Scan(&t.JobID, &t.IMEI, &t.Model, &t.Kind, &t.Actor, &t.Status, &t.Attempts, &t.Error, &t.Requested, &before, &after, &created, &updated)
-		t.Before, t.After = valuesOf(t.Model, before), valuesOf(t.Model, after)
+		t.Before, t.After = ValuesOf(t.Model, before), ValuesOf(t.Model, after)
 		t.RequestedAt, t.UpdatedAt = stamp(created), stamp(updated)
 		return t, err
 	})
@@ -407,7 +407,7 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 	for id, k := range known {
 		params[id] = k.value
 	}
-	out := SettingsResponse{IMEI: imei, Model: model, Settings: valuesOf(model, params)}
+	out := SettingsResponse{IMEI: imei, Model: model, Settings: ValuesOf(model, params)}
 	for i := range out.Settings {
 		// Parameters of one setting are always read together, so any one dates it.
 		for id := range out.Settings[i].Parameters {

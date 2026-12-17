@@ -1,5 +1,104 @@
 basePath: /
 definitions:
+  commandlog.Change:
+    properties:
+      after:
+        example: 60
+        type: integer
+      before:
+        description: |-
+          null when never read. A tracker holding different values per network
+          gives an object, parameter ID -> value.
+        example: 90
+        type: integer
+      key:
+        description: Karlo key; the camera's own SEGMENT.field when Karlo has no key
+          for it.
+        example: report.moving_interval_s
+        type: string
+      label_en:
+        example: Record interval while moving
+        type: string
+      label_id:
+        example: Jeda rekam saat berjalan
+        type: string
+      requested:
+        description: null when nobody asked for this change.
+        example: 60
+        type: integer
+      unit:
+        example: s
+        type: string
+    type: object
+  commandlog.Entry:
+    properties:
+      action:
+        description: 'other: a text, a voice, or a listen or intercom link.'
+        enum:
+        - read
+        - write
+        - other
+        type: string
+      actor:
+        example: fms:user:42
+        type: string
+      changes:
+        items:
+          $ref: '#/definitions/commandlog.Change'
+        type: array
+      device_id:
+        example: "352016700082894"
+        type: string
+      error:
+        type: string
+      id:
+        example: tracker-12
+        type: string
+      job_id:
+        example: ts_0123456789abcdef
+        type: string
+      kind:
+        example: settings
+        type: string
+      model:
+        description: Trackers only.
+        example: FMX920
+        type: string
+      requested_at:
+        example: "2026-12-17T06:12:25Z"
+        type: string
+      source:
+        enum:
+        - tracker
+        - dashcam
+        type: string
+      status:
+        description: 'done: the device answered; a settings write was read back.'
+        enum:
+        - pending
+        - sending
+        - done
+        - failed
+        - offline
+        - expired
+        type: string
+      text:
+        description: The message, for a text sent to a camera.
+        type: string
+      updated_at:
+        example: "2026-12-17T06:12:38Z"
+        type: string
+    type: object
+  commandlog.Page:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/commandlog.Entry'
+        type: array
+      next_cursor:
+        description: Pass as cursor for the next page; null on the last one.
+        type: string
+    type: object
   dashcam.AlarmDTO:
     properties:
       alarm_id:
@@ -1124,6 +1223,96 @@ info:
   title: Karlo FMS Ingest Service
   version: "0.1"
 paths:
+  /v1/command-log:
+    get:
+      description: 'One log for all devices, newest first: who read or changed which
+        setting, when, the values asked for, before and after, and how it ended. Camera
+        texts, voices, listen and intercom links are in it too. Use it to trace a
+        wrong setting. Only commands sent through this service are here: changes made
+        in VSS web, FOTA WEB, the Teltonika Configurator, or on the GPS server itself
+        are not. Read only; sends nothing to any device.'
+      parameters:
+      - description: tracker or dashcam
+        enum:
+        - tracker
+        - dashcam
+        in: query
+        name: source
+        type: string
+      - description: IMEI or camera id, exact
+        in: query
+        name: device
+        type: string
+      - description: part of who asked, any case
+        in: query
+        name: actor
+        type: string
+      - description: read, write or other
+        enum:
+        - read
+        - write
+        - other
+        in: query
+        name: action
+        type: string
+      - description: how it ended
+        enum:
+        - pending
+        - sending
+        - done
+        - failed
+        - offline
+        - expired
+        in: query
+        name: status
+        type: string
+      - description: asked at or after this time (RFC3339)
+        in: query
+        name: from
+        type: string
+      - description: asked before this time (RFC3339)
+        in: query
+        name: to
+        type: string
+      - description: rows per page (default 100, max 500)
+        in: query
+        name: limit
+        type: integer
+      - description: next_cursor of the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/commandlog.Page'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Every command sent to trackers and cameras
+      tags:
+      - command log
   /v1/coverage:
     get:
       description: ~1.2km grid cells. metric=signal returns avg GSM signal (0-5) +
@@ -2870,6 +3059,15 @@ paths:
             additionalProperties:
               type: string
             type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
       summary: Daily per-device time-in-state and distance
       tags:
       - stats

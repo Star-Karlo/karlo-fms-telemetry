@@ -37,6 +37,7 @@ import (
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	_ "github.com/karlo/fms/cmd/ingest/docs"
+	"github.com/karlo/fms/internal/commandlog"
 	"github.com/karlo/fms/internal/dashcam"
 	"github.com/karlo/fms/internal/geocode"
 	"github.com/karlo/fms/internal/gmt"
@@ -156,6 +157,9 @@ func main() {
 	trackers := tracker.NewQueue(pool)
 	tracker.NewHandler(trackers, h.AuthorizedControl, env("TRACKER_GATEWAY_KEY", "")).Routes(r)
 	go trackers.Run(ctx)
+
+	// Every command sent to either, in one log (Kila's log viewer).
+	commandlog.NewHandler(pool, h.AuthorizedRead).Routes(r)
 
 	// Coverage/terrain spatial grid: nightly rollup of signal + ruggedness, plus
 	// the read endpoint. Seeds the hot window on startup, then rolls up daily.

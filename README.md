@@ -349,6 +349,31 @@ give the GPS server the same key (its `docs/tracker-commands.md`).
 To turn it off, remove `command.telemetry_url` from the GPS server's config and
 restart it; requests then wait and expire.
 
+### One log of every command (ingest, `GET /v1/command-log`)
+
+`internal/commandlog` shows every command sent to a tracker or camera, newest
+first: who asked, when, what for, the values before and after, and how it ended.
+Kila's log viewer reads it to trace a wrong setting. It only reads the tables the
+two sections above write, so any key that may read telemetry may call it.
+
+| Query | What it filters |
+|---|---|
+| `source` | `tracker` or `dashcam` |
+| `device` | IMEI or camera id, exact |
+| `actor` | Part of who asked, any case |
+| `action` | `read`, `write`, or `other` (text, voice, listen, intercom) |
+| `status` | `pending`, `sending`, `done`, `failed`, `offline`, `expired` |
+| `from`, `to` | When it was asked, RFC3339; `to` itself is not included |
+| `limit`, `cursor` | Rows per page (default 100, max 500), and the previous page's `next_cursor` |
+
+- **`changes`** lists each setting a write asked for, plus any other value that
+  moved. `requested` is null for a change nobody asked for. A `done` row whose
+  `after` differs from `requested` did not take.
+- **Not in the log:** changes made in VSS web, Teltonika FOTA WEB or the
+  Configurator, and commands sent with `scripts/commands.py` on the GPS server
+  (those are only in that server's journal). A `before` that differs from the
+  previous row's `after` is the sign of one.
+
 ## Build phases
 
 - [x] **Phase 0** — infra, core schema, RLS, canonical event.

@@ -211,6 +211,9 @@ func (s *VehicleDayService) Route(r chiRouter) { r.Get("/v1/stats/daily", s.hand
 // @Param       imeis query string false "comma-separated IMEIs; omit for all"
 // @Success     200 {array} VehicleDay
 // @Failure     400 {object} map[string]string
+// @Failure     401 {object} map[string]string
+// @Security    IngestKey
+// @Security    ServiceToken
 // @Router      /v1/stats/daily [get]
 func (s *VehicleDayService) handleDaily(w http.ResponseWriter, r *http.Request) {
 	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
