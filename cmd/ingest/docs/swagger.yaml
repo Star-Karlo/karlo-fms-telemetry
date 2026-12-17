@@ -878,6 +878,244 @@ definitions:
       samples:
         type: integer
     type: object
+  tracker.Catalog:
+    properties:
+      aliases:
+        example:
+        - FMB920
+        - FMC920
+        items:
+          type: string
+        type: array
+      entries:
+        items:
+          $ref: '#/definitions/tracker.CatalogEntry'
+        type: array
+      model:
+        example: FMX920
+        type: string
+    type: object
+  tracker.CatalogEntry:
+    properties:
+      confirmed:
+        description: 'Confirmed: seen working on a real tracker of this model; false
+          = read-only.'
+        type: boolean
+      group:
+        example: report
+        type: string
+      key:
+        example: report.moving_interval_s
+        type: string
+      label_en:
+        example: Record interval while moving
+        type: string
+      label_id:
+        example: Jeda rekam saat berjalan
+        type: string
+      max:
+        example: 2592000
+        type: integer
+      min:
+        example: 1
+        type: integer
+      note:
+        type: string
+      parameters:
+        description: |-
+          Parameters are the Teltonika parameter IDs. All get the same value: the
+          tracker keeps one per network (home, roaming, unknown), and our SIMs roam.
+        example:
+        - 10050
+        - 10150
+        - 10250
+        items:
+          type: integer
+        type: array
+      type:
+        example: int
+        type: string
+      unit:
+        example: s
+        type: string
+    type: object
+  tracker.ClaimResponse:
+    properties:
+      commands:
+        items:
+          $ref: '#/definitions/tracker.Command'
+        type: array
+    type: object
+  tracker.Command:
+    properties:
+      command:
+        example: getparam 10050;10150;10250
+        type: string
+      id:
+        description: ID goes back with the result. It changes with every command.
+        type: string
+      imei:
+        example: "350000000000001"
+        type: string
+    type: object
+  tracker.CommandResult:
+    properties:
+      id:
+        type: string
+      reply:
+        description: The tracker's answer, or why the GPS server refused.
+        example: Param ID:10050 Value:60
+        type: string
+      result:
+        description: replied | not_connected | busy | no_reply | refused
+        example: replied
+        type: string
+    type: object
+  tracker.IMEIList:
+    properties:
+      imeis:
+        items:
+          type: string
+        type: array
+    type: object
+  tracker.Job:
+    properties:
+      actor:
+        type: string
+      counts:
+        additionalProperties:
+          type: integer
+        description: Trackers per status.
+        type: object
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      targets:
+        items:
+          $ref: '#/definitions/tracker.Target'
+        type: array
+    type: object
+  tracker.JobAccepted:
+    properties:
+      job_id:
+        example: ts_0123456789abcdef
+        type: string
+      trackers:
+        example: 1
+        type: integer
+    type: object
+  tracker.JobRequest:
+    properties:
+      actor:
+        example: fms:user:42
+        type: string
+      expires_in_minutes:
+        description: How long to wait for trackers that are not connected; default
+          1440 (24 h), max 10080 (7 days).
+        example: 1440
+        type: integer
+      kind:
+        description: read | write
+        example: write
+        type: string
+      settings:
+        description: 'write only: Karlo key -> value.'
+        type: object
+      trackers:
+        description: 1 to 1000 trackers, each once.
+        items:
+          $ref: '#/definitions/tracker.TrackerRef'
+        type: array
+    type: object
+  tracker.ResultResponse:
+    properties:
+      next:
+        $ref: '#/definitions/tracker.Command'
+    type: object
+  tracker.SettingValue:
+    properties:
+      key:
+        example: report.moving_interval_s
+        type: string
+      parameters:
+        additionalProperties:
+          type: string
+        description: Teltonika parameter ID -> value.
+        type: object
+      read_at:
+        example: "2026-12-17T08:00:00Z"
+        type: string
+      value:
+        description: null when the tracker holds different values per network; see
+          parameters.
+        example: 60
+        type: integer
+    type: object
+  tracker.SettingsResponse:
+    properties:
+      imei:
+        type: string
+      model:
+        example: FMX920
+        type: string
+      settings:
+        description: Empty when the tracker was never read.
+        items:
+          $ref: '#/definitions/tracker.SettingValue'
+        type: array
+    type: object
+  tracker.Target:
+    properties:
+      actor:
+        type: string
+      after:
+        items:
+          $ref: '#/definitions/tracker.SettingValue'
+        type: array
+      attempts:
+        type: integer
+      before:
+        description: As first read, and as last read.
+        items:
+          $ref: '#/definitions/tracker.SettingValue'
+        type: array
+      error:
+        type: string
+      imei:
+        type: string
+      job_id:
+        type: string
+      kind:
+        description: read | write
+        type: string
+      model:
+        type: string
+      requested:
+        description: 'write only: what was asked for, by Karlo key.'
+        type: object
+      requested_at:
+        type: string
+      status:
+        description: pending (waiting for the tracker) | sending | done | failed |
+          expired
+        type: string
+      updated_at:
+        type: string
+    type: object
+  tracker.TrackerRef:
+    properties:
+      imei:
+        example: "350000000000001"
+        type: string
+      model:
+        example: FMB920
+        type: string
+    type: object
 info:
   contact: {}
   description: Multi-vendor device telemetry intake. Devices POST readings; each is
@@ -2635,7 +2873,315 @@ paths:
       summary: Daily per-device time-in-state and distance
       tags:
       - stats
+  /v1/tracker-gateway/claim:
+    post:
+      consumes:
+      - application/json
+      description: At most one command per tracker. Every command must be reported
+        with POST /v1/tracker-gateway/results within 3 minutes, or it goes back in
+        the queue.
+      parameters:
+      - description: trackers connected now, at most 1000
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/tracker.IMEIList'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tracker.ClaimResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - GatewayKey: []
+      summary: Take the next command of each tracker (GPS server only)
+      tags:
+      - tracker gateway
+  /v1/tracker-gateway/results:
+    post:
+      consumes:
+      - application/json
+      description: The answer may hold the next command for the same tracker (a write
+        is three commands). next is null when there is none.
+      parameters:
+      - description: the result
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/tracker.CommandResult'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tracker.ResultResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "410":
+          description: reported before, or too late
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - GatewayKey: []
+      summary: Report what a command did (GPS server only)
+      tags:
+      - tracker gateway
+  /v1/tracker-gateway/waiting:
+    get:
+      description: The GPS server asks every few seconds, then claims the commands
+        of the trackers connected to it.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tracker.IMEIList'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - GatewayKey: []
+      summary: Trackers with a command waiting (GPS server only)
+      tags:
+      - tracker gateway
+  /v1/trackers/{imei}/settings:
+    get:
+      description: 'Each setting with the time the tracker reported it. Contacts no
+        tracker: for fresh values, queue a read with POST /v1/trackers/settings-jobs.
+        Empty when the tracker was never read. A change made by someone else (Teltonika
+        Configurator, FOTA WEB, SMS) shows only after the next read.'
+      parameters:
+      - description: tracker IMEI
+        in: path
+        name: imei
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tracker.SettingsResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: A tracker's settings, as it last reported them
+      tags:
+      - tracker settings
+  /v1/trackers/{imei}/settings-history:
+    get:
+      description: 'Every request for the tracker, newest first: who asked, what for,
+        the values before and after, and how it ended.'
+      parameters:
+      - description: tracker IMEI
+        in: path
+        name: imei
+        required: true
+        type: string
+      - description: max rows (default 100, max 1000)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/tracker.Target'
+            type: array
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Who read or changed a tracker's settings
+      tags:
+      - tracker settings
+  /v1/trackers/settings-catalog:
+    get:
+      description: The settings Karlo offers for a tracker model, under stable Karlo
+        keys (e.g. report.moving_interval_s), with labels in English and Indonesian,
+        type, unit, the tracker's own limits and whether it has been confirmed on
+        a real tracker (unconfirmed settings are read-only). What a customer may choose
+        and who may change it are business rules the caller checks. FMB920 and FMC920
+        share the catalog FMX920. Without model, lists the models that have a catalog.
+        Contacts no tracker.
+      parameters:
+      - description: tracker model, e.g. FMB920
+        in: query
+        name: model
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tracker.Catalog'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: The settings catalog of a tracker model
+      tags:
+      - tracker settings
+  /v1/trackers/settings-jobs:
+    post:
+      consumes:
+      - application/json
+      description: Queues the request and returns at once. Each tracker gets it when
+        it is connected to the GPS server. A write reads the old values, writes, and
+        reads again; it is done only when the tracker itself reports the new values.
+        A tracker that already holds them is not written to. A tracker not connected
+        before the job expires is marked expired. Requests to the same tracker run
+        in the order they were made. Poll GET /v1/trackers/settings-jobs/{jobId};
+        a connected tracker usually takes under 30 seconds.
+      parameters:
+      - description: what to do, and on which trackers
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/tracker.JobRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/tracker.JobAccepted'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: Read or change settings on trackers (queued)
+      tags:
+      - tracker settings
+  /v1/trackers/settings-jobs/{jobId}:
+    get:
+      parameters:
+      - description: job id
+        in: path
+        name: jobId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tracker.Job'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - IngestKey: []
+      - ServiceToken: []
+      summary: A settings job and where each tracker stands
+      tags:
+      - tracker settings
 securityDefinitions:
+  GatewayKey:
+    description: The GPS server's own key, for the tracker gateway endpoints only
+      (TRACKER_GATEWAY_KEY).
+    in: header
+    name: X-Gateway-Key
+    type: apiKey
   IngestKey:
     description: Per-vendor ingest key (minted with scripts/ingest-key.sh). Devices
       use it to POST; every read below requires it too.

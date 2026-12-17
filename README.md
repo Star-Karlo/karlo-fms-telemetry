@@ -288,6 +288,67 @@ fms-backend calls the dashcam endpoints with that key (`TELEMETRY_API_KEY`).
 `dashcam_alarms` fills within ~90 s. The fake's SD-card endpoint always answers
 "no data" and logs `SD-CARD PULL`, so an accidental SD pull shows up.
 
+### Settings on the GPS trackers (ingest, `/v1/trackers/...`)
+
+`internal/tracker` reads and changes settings on the Teltonika trackers: how
+often they record while parked and moving and, on the FMB150, whether they send
+Fuel Consumed from the CAN bus. This service delivers the change and logs it.
+Business rules are FMS's, checked before it calls: who may change which tracker
+(recorded here as `actor`) and which values a customer may choose. Only the
+tracker's own limits are checked here.
+
+The trackers connect to the GPS server (GPS-NEW, in Singapore), not to this
+service. The GPS server asks here every 5 seconds which trackers have a command
+waiting, takes the commands of those connected to it, and posts the answers
+back. It decides nothing except its own allow lists, so no port is opened on it.
+
+| Endpoint | Key | What it does |
+|---|---|---|
+| `GET /v1/trackers/settings-catalog?model=` | service | The settings Karlo offers for a model (no model: the models) |
+| `POST /v1/trackers/settings-jobs` | service | Reads or writes settings on 1 to 1,000 trackers, queued |
+| `GET /v1/trackers/settings-jobs/{jobId}` | service | Where each tracker stands |
+| `GET /v1/trackers/{imei}/settings` | service | The settings as the tracker last reported them |
+| `GET /v1/trackers/{imei}/settings-history` | service | Who asked what, the values before and after, how it ended |
+| `GET /v1/tracker-gateway/waiting`, `POST .../claim`, `POST .../results` | gateway | For the GPS server only |
+
+"service" is the shared key fms-backend sends or a platform service token, never
+a tracker's own ingest key. "gateway" is `X-Gateway-Key` = `TRACKER_GATEWAY_KEY`,
+at least 32 characters; without it tracker settings answer 503.
+
+```bash
+curl -X POST localhost:8082/v1/trackers/settings-jobs -H "X-Ingest-Key: $INGEST_API_KEY" -d '{
+  "kind": "write", "actor": "fms:user:42",
+  "trackers": [{"imei": "350000000000001", "model": "FMB920"}],
+  "settings": {"report.moving_interval_s": 60}}'
+```
+
+- **A write is three commands**: read, write, read again. It is `done` only when
+  the tracker itself reports the new values. A tracker that already holds them is
+  not written to.
+- **A tracker that is not connected** is waited for until the job expires
+  (default 24 h, at most 7 days). Waiting does not count as an attempt. After 5
+  unanswered commands or writes that did not take, the tracker is `failed`.
+- **An unanswered write may have arrived**, so it is read back before it is sent
+  again. An `expired` or `failed` row says so when that check never happened.
+- **One command per tracker at a time**, oldest request first: a tracker's answer
+  does not say which command it belongs to.
+- **Every setting goes to all three networks** (home, roaming, unknown), because
+  the SIMs roam. `value` is null when a tracker holds different values per
+  network; `parameters` shows each.
+- **The catalog** is `internal/tracker/catalog.go`. FMB920 and FMC920 share
+  `FMX920`. FMB003 is read-only until one has been tried. Parameters 2000-2999
+  (APN, server address) and 13000-13999 (FOTA WEB) can never be added: a wrong
+  value cuts the tracker off and takes a visit to the truck to undo.
+
+Turning it on in production, in this order: deploy; create the tables with the
+one-off `karlo-prod-fms-dbtool` task and the command override
+`["trackersettings"]` (the deploy gives that task the new image); apply
+`FMS/infra` so the task may read the key; run `scripts/set-tracker-gateway.sh`;
+give the GPS server the same key (its `docs/tracker-commands.md`).
+
+To turn it off, remove `command.telemetry_url` from the GPS server's config and
+restart it; requests then wait and expire.
+
 ## Build phases
 
 - [x] **Phase 0** — infra, core schema, RLS, canonical event.
