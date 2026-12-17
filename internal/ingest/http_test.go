@@ -1,9 +1,11 @@
 package ingest
 
 import (
+	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestAuthorizedRead_ServiceToken(t *testing.T) {
@@ -77,30 +79,39 @@ func TestStampSender(t *testing.T) {
 	}
 }
 
-func TestAuthorizedControl_OnlyServiceCredentials(t *testing.T) {
-	// keys non-nil stands for "per-device keys exist"; its pool is never
-	// reached because control does not consult it.
-	h := (&Handler{apiKey: "k1", keys: &KeyStore{}, serviceTokens: map[string]struct{}{}}).WithServiceTokens([]string{"tok-a"})
-	mk := func(hdr, val string) *http.Request {
+func TestAuthorizedControl(t *testing.T) {
+	// The table's answers, already cached so no database is needed.
+	keys := NewKeyStore(nil)
+	for plain, name := range map[string]string{"k-dev": "DEVELOPER", "k-fms": "fms", "k-gps": "safetrucks", "k-noname": ""} {
+		keys.cache[sha256.Sum256([]byte(plain))] = cachedKey{valid: true, name: name, expires: time.Now().Add(time.Hour)}
+	}
+	keys.cache[sha256.Sum256([]byte("k-revoked"))] = cachedKey{expires: time.Now().Add(time.Hour)}
+	h := (&Handler{apiKey: "k1", keys: keys, serviceTokens: map[string]struct{}{}}).
+		WithServiceTokens([]string{"tok-a"}).WithControlKeys([]string{"fms", " Developer ", ""})
+
+	for _, c := range []struct {
+		why, header, value, name string
+		ok                       bool
+	}{
+		{"the shared service key", "X-Ingest-Key", "k1", SharedKeyName, true},
+		{"a service token", "Authorization", "Bearer tok-a", ServiceTokenName, true},
+		{"a named control key, any case", "X-Ingest-Key", "k-dev", "developer", true},
+		{"a named control key", "X-Ingest-Key", "k-fms", "fms", true},
+		{"a GPS sender's key", "X-Ingest-Key", "k-gps", "", false},
+		{"a key without a name", "X-Ingest-Key", "k-noname", "", false},
+		{"a revoked key", "X-Ingest-Key", "k-revoked", "", false},
+		{"an unknown token", "Authorization", "Bearer nope", "", false},
+		{"no credentials", "", "", "", false},
+	} {
 		r := httptest.NewRequest(http.MethodPost, "/v1/dashcams/D1/text", nil)
-		if hdr != "" {
-			r.Header.Set(hdr, val)
+		if c.header != "" {
+			r.Header.Set(c.header, c.value)
 		}
-		return r
+		if name, ok := h.AuthorizedControl(r); name != c.name || ok != c.ok {
+			t.Errorf("%s: got %q %v, want %q %v", c.why, name, ok, c.name, c.ok)
+		}
 	}
-	if !h.AuthorizedControl(mk("X-Ingest-Key", "k1")) {
-		t.Fatal("the shared service key must pass")
-	}
-	if !h.AuthorizedControl(mk("Authorization", "Bearer tok-a")) {
-		t.Fatal("a service token must pass")
-	}
-	if h.AuthorizedControl(mk("X-Ingest-Key", "a-device-key")) {
-		t.Fatal("any other ingest key (a device's) must fail")
-	}
-	if h.AuthorizedControl(mk("", "")) {
-		t.Fatal("no credentials must fail")
-	}
-	if !(&Handler{}).AuthorizedControl(mk("", "")) {
-		t.Fatal("unconfigured (local dev) stays open, like every other check")
+	if _, ok := (&Handler{}).AuthorizedControl(httptest.NewRequest(http.MethodPost, "/", nil)); !ok {
+		t.Error("unconfigured (local dev) stays open, like every other check")
 	}
 }

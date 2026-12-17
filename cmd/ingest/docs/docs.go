@@ -4782,6 +4782,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actor": {
+                    "description": "Who asked. Logged with the name of the key used in front, e.g. vanguard-team:budi.",
                     "type": "string",
                     "example": "fms:user:42"
                 },
@@ -4936,7 +4937,7 @@ const docTemplate = `{
             "in": "header"
         },
         "IngestKey": {
-            "description": "Per-vendor ingest key (minted with scripts/ingest-key.sh). Devices use it to POST; every read below requires it too.",
+            "description": "Named key (minted with scripts/ingest-key.sh). Devices use it to POST; every read below requires it too. Changing settings on a camera or tracker needs the shared service key or a named key that may change settings (CONTROL_KEY_NAMES).",
             "type": "apiKey",
             "name": "X-Ingest-Key",
             "in": "header"

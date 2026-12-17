@@ -203,7 +203,7 @@ func selectEntries(c *Catalog, keys string) ([]*CatalogEntry, error) {
 //	@Router			/v1/dashcams/{deviceId}/settings/values [get]
 func (h *Handler) getSettingValues(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceId")
-	actor, ok := actorOf(w, r.URL.Query().Get("actor"))
+	actor, ok := actorOf(w, r, r.URL.Query().Get("actor"))
 	if !ok {
 		return
 	}
@@ -279,7 +279,7 @@ func (h *Handler) putSettingValues(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body must be JSON: {actor, values}"})
 		return
 	}
-	actor, ok := actorOf(w, req.Actor)
+	actor, ok := actorOf(w, r, req.Actor)
 	if !ok {
 		return
 	}

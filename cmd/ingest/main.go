@@ -8,7 +8,7 @@
 //	@securityDefinitions.apikey	IngestKey
 //	@in							header
 //	@name						X-Ingest-Key
-//	@description				Per-vendor ingest key (minted with scripts/ingest-key.sh). Devices use it to POST; every read below requires it too.
+//	@description				Named key (minted with scripts/ingest-key.sh). Devices use it to POST; every read below requires it too. Changing settings on a camera or tracker needs the shared service key or a named key that may change settings (CONTROL_KEY_NAMES).
 //
 //	@securityDefinitions.apikey	ServiceToken
 //	@in							header
@@ -112,7 +112,10 @@ func main() {
 	mob := ingest.NewMobileStore(pool, mobileCold, retentionDays)
 
 	h := ingest.NewHandler(geoSvc, ingest.NewWriter(pool), ingest.NewReader(pool, cold, retentionDays), mob, ingest.NewGreenStore(pool), apiKey, keys).
-		WithServiceTokens(strings.Split(env("ACCEPTED_SERVICE_TOKENS", ""), ","))
+		WithServiceTokens(strings.Split(env("ACCEPTED_SERVICE_TOKENS", ""), ",")).
+		// The named keys that may change device settings. Any other named key
+		// only reads and sends positions.
+		WithControlKeys(strings.Split(env("CONTROL_KEY_NAMES", "fms,vanguard-team"), ","))
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Logger, middleware.Recoverer)

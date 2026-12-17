@@ -33,6 +33,9 @@ type Handler struct {
 	// uses on every other internal call. Reads only: devices still write
 	// with an ingest key.
 	serviceTokens map[string]struct{}
+	// controlKeys: the names of the ingest_key rows that may also send commands
+	// to cameras and trackers, lowercase.
+	controlKeys map[string]struct{}
 }
 
 func NewHandler(geo *geocode.Service, w *Writer, reader *Reader, mob *MobileStore, green *GreenStore, apiKey string, keys *KeyStore) *Handler {
@@ -44,6 +47,18 @@ func (h *Handler) WithServiceTokens(tokens []string) *Handler {
 	for _, t := range tokens {
 		if t = strings.TrimSpace(t); t != "" {
 			h.serviceTokens[t] = struct{}{}
+		}
+	}
+	return h
+}
+
+// WithControlKeys lets the ingest keys with these names send commands to
+// cameras and trackers. Any other key, such as a tracker's, still cannot.
+func (h *Handler) WithControlKeys(names []string) *Handler {
+	h.controlKeys = map[string]struct{}{}
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
+			h.controlKeys[n] = struct{}{}
 		}
 	}
 	return h
@@ -63,20 +78,39 @@ func (h *Handler) AuthorizedRead(r *http.Request) bool {
 }
 
 // AuthorizedControl reports whether a request may send commands to cameras or
-// trackers (the dashcam control and tracker settings endpoints): the legacy
-// shared key fms-backend sends, or a platform service token. A device's own
-// ingest_key is NOT enough — a tracker's key must not be able to change settings
-// or talk into a cab. Open, like every other check, only when no key is configured (local dev).
-func (h *Handler) AuthorizedControl(r *http.Request) bool {
+// trackers (the dashcam control and tracker settings endpoints), and the name
+// of the credential it used, which goes into the command log. Accepted: the
+// legacy shared key fms-backend sends, a platform service token, or an ingest
+// key named in WithControlKeys. A device's own ingest_key is NOT enough — a
+// tracker's key must not be able to change settings or talk into a cab. Open
+// (with no name), like every other check, only when no key is configured (local dev).
+func (h *Handler) AuthorizedControl(r *http.Request) (string, bool) {
 	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		if _, ok := h.serviceTokens[strings.TrimSpace(tok)]; ok {
-			return true
+			return ServiceTokenName, true
 		}
 	}
 	if h.apiKey == "" && h.keys == nil {
-		return true
+		return "", true
 	}
 	presented := r.Header.Get("X-Ingest-Key")
+	if h.isSharedKey(presented) {
+		return SharedKeyName, true
+	}
+	name, ok := h.identify(r.Context(), presented)
+	if !ok {
+		return "", false
+	}
+	name = strings.ToLower(strings.TrimSpace(name))
+	if _, ok := h.controlKeys[name]; !ok {
+		return "", false
+	}
+	return name, true
+}
+
+// isSharedKey reports whether presented is the legacy shared secret, compared
+// in constant time.
+func (h *Handler) isSharedKey(presented string) bool {
 	return h.apiKey != "" && presented != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(h.apiKey)) == 1
 }
 
@@ -102,6 +136,10 @@ func (h *Handler) authorized(ctx context.Context, presented string) bool {
 // looks alike, which is the reason to move senders onto their own keys.
 const SharedKeyName = "shared-env"
 
+// ServiceTokenName labels a command sent with a platform service token. The
+// tokens are one list without names, so the log cannot say which service.
+const ServiceTokenName = "service-token"
+
 // identify authorises the request AND says which sender it was, so the two can
 // never answer differently. The name is "" when the endpoint is open (no key
 // configured at all, the local/dev case) — nothing to attribute, and the
@@ -113,8 +151,7 @@ func (h *Handler) identify(ctx context.Context, presented string) (string, bool)
 	if presented == "" {
 		return "", false
 	}
-	// Constant-time: the shared secret is compared byte-for-byte on every call.
-	if h.apiKey != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(h.apiKey)) == 1 {
+	if h.isSharedKey(presented) {
 		return SharedKeyName, true
 	}
 	if h.keys != nil {

@@ -15,16 +15,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/karlo/fms/internal/caller"
 	"github.com/karlo/fms/internal/vss"
 )
 
 // maxVoiceUpload bounds a voice package upload.
 const maxVoiceUpload = 20 << 20
 
-// WithControl turns on the control endpoints. auth must accept only the
-// shared service key or a platform service token, never a device's ingest
-// key: these endpoints send commands to cameras.
-func (h *Handler) WithControl(c *Control, auth AuthFunc) *Handler {
+// WithControl turns on the control endpoints. auth must accept only
+// the keys allowed to send commands (ingest.Handler.AuthorizedControl), never a
+// device's ingest key: these endpoints send commands to cameras.
+func (h *Handler) WithControl(c *Control, auth ControlAuthFunc) *Handler {
 	h.ctl, h.ctlAuth = c, auth
 	return h
 }
@@ -48,22 +49,24 @@ func (h *Handler) controlRoutes(r chi.Router) {
 
 func (h *Handler) controlGated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !h.ctlAuth(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "control needs the service key or a service token"})
+		name, ok := h.ctlAuth(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "control needs the service key, a service token or a key that may change settings"})
 			return
 		}
-		next(w, r)
+		next(w, r.WithContext(caller.With(r.Context(), name)))
 	}
 }
 
-// actor validates who asked: FMS or Kila names its user, e.g. "fms:user:42".
-func actorOf(w http.ResponseWriter, a string) (string, bool) {
+// actorOf validates who asked: FMS or Kila names its user, e.g. "fms:user:42".
+// What is returned, and logged, starts with the name of the key used.
+func actorOf(w http.ResponseWriter, r *http.Request, a string) (string, bool) {
 	a = strings.TrimSpace(a)
 	if a == "" || len(a) > 200 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "actor is required (who asked, e.g. fms:user:42), at most 200 characters"})
 		return "", false
 	}
-	return a, true
+	return caller.Actor(r.Context(), a), true
 }
 
 // needDB refuses a write when there is nowhere to record it.
@@ -110,7 +113,7 @@ type SettingsResponse struct {
 //	@Router			/v1/dashcams/{deviceId}/settings [get]
 func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceId")
-	actor, ok := actorOf(w, r.URL.Query().Get("actor"))
+	actor, ok := actorOf(w, r, r.URL.Query().Get("actor"))
 	if !ok {
 		return
 	}
@@ -183,7 +186,7 @@ func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body must be JSON: {actor, settings}"})
 		return
 	}
-	actor, ok := actorOf(w, req.Actor)
+	actor, ok := actorOf(w, r, req.Actor)
 	if !ok {
 		return
 	}
@@ -249,7 +252,7 @@ func (h *Handler) sendText(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body must be JSON: {actor, content, speak}"})
 		return
 	}
-	actor, ok := actorOf(w, req.Actor)
+	actor, ok := actorOf(w, r, req.Actor)
 	if !ok {
 		return
 	}
@@ -293,7 +296,7 @@ type linkResponse struct {
 //	@Router			/v1/dashcams/{deviceId}/intercom [get]
 func (h *Handler) intercom(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceId")
-	actor, ok := actorOf(w, r.URL.Query().Get("actor"))
+	actor, ok := actorOf(w, r, r.URL.Query().Get("actor"))
 	if !ok {
 		return
 	}
@@ -322,7 +325,7 @@ func (h *Handler) intercom(w http.ResponseWriter, r *http.Request) {
 //	@Router			/v1/dashcams/{deviceId}/listen [get]
 func (h *Handler) listen(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceId")
-	actor, ok := actorOf(w, r.URL.Query().Get("actor"))
+	actor, ok := actorOf(w, r, r.URL.Query().Get("actor"))
 	if !ok {
 		return
 	}
@@ -374,7 +377,7 @@ func (h *Handler) createControlJob(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body must be JSON: {kind, actor, device_ids, ...}"})
 		return
 	}
-	actor, ok := actorOf(w, req.Actor)
+	actor, ok := actorOf(w, r, req.Actor)
 	if !ok {
 		return
 	}
@@ -619,7 +622,7 @@ func (h *Handler) uploadVoiceFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "multipart form with file, name, actor; at most 20 MB"})
 		return
 	}
-	actor, ok := actorOf(w, r.FormValue("actor"))
+	actor, ok := actorOf(w, r, r.FormValue("actor"))
 	if !ok {
 		return
 	}

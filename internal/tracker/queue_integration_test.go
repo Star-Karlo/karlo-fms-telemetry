@@ -50,7 +50,7 @@ func newAPI(t *testing.T) *api {
 	clean()
 	t.Cleanup(clean)
 	r := chi.NewRouter()
-	NewHandler(a.q, func(r *http.Request) bool { return r.Header.Get("X-Ingest-Key") == "fms" }, gwKey).Routes(r)
+	NewHandler(a.q, func(r *http.Request) (string, bool) { return "test", r.Header.Get("X-Ingest-Key") == "fms" }, gwKey).Routes(r)
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	a.url = srv.URL
