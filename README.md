@@ -385,8 +385,8 @@ without touching the others.
 
 | Key | Send positions, read | Change settings, send commands |
 |---|---|---|
-| A name in `CONTROL_KEY_NAMES` (default `fms,vanguard-team`, any case) | yes | yes |
-| Any other name (tracker vendors, Kila) | yes | no |
+| A name in `CONTROL_KEY_NAMES` (default `fms,vanguard-team,kila`, any case) | yes | yes |
+| Any other name (tracker vendors) | yes | no |
 | The shared `INGEST_API_KEY` | yes | yes |
 
 - The stored `actor` starts with the key that was really used, so a name cannot
@@ -394,8 +394,9 @@ without touching the others.
   `fms:user:42` on the key `fms` stays as it is. The shared key shows as
   `shared-env:`, a platform service token as `service-token:`. Rows from before
   this rule have no such name in front.
-- The name decides what a key may do. Create a key called `fms` or `vanguard-team`
-  only for FMS and for Karlo's developers.
+- The name decides what a key may do. Create a key called `fms`, `vanguard-team` or
+  `kila` only for FMS, for Karlo's developers and for Kila. Kila checks its user's
+  permission and Karlo's limits before it calls, and is logged as `kila:<user name>`.
 
 ## Build phases
 

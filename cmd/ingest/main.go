@@ -115,7 +115,7 @@ func main() {
 		WithServiceTokens(strings.Split(env("ACCEPTED_SERVICE_TOKENS", ""), ",")).
 		// The named keys that may change device settings. Any other named key
 		// only reads and sends positions.
-		WithControlKeys(strings.Split(env("CONTROL_KEY_NAMES", "fms,vanguard-team"), ","))
+		WithControlKeys(strings.Split(env("CONTROL_KEY_NAMES", "fms,vanguard-team,kila"), ","))
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Logger, middleware.Recoverer)
