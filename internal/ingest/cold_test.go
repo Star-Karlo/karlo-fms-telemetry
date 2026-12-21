@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,11 +17,20 @@ import (
 type fakeAthena struct {
 	times    []int64
 	pageSize int
-	queries  []string
-	reuse    []bool
+	hold     chan struct{}
+
+	mu         sync.Mutex
+	queries    []string
+	reuse      []bool
+	running    int
+	maxRunning int
 }
 
 func (f *fakeAthena) StartQueryExecution(_ context.Context, in *athena.StartQueryExecutionInput, _ ...func(*athena.Options)) (*athena.StartQueryExecutionOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.running++
+	f.maxRunning = max(f.maxRunning, f.running)
 	f.queries = append(f.queries, *in.QueryString)
 	r := in.ResultReuseConfiguration
 	f.reuse = append(f.reuse, r != nil && r.ResultReuseByAgeConfiguration != nil && r.ResultReuseByAgeConfiguration.Enabled)
@@ -29,6 +39,12 @@ func (f *fakeAthena) StartQueryExecution(_ context.Context, in *athena.StartQuer
 }
 
 func (f *fakeAthena) GetQueryExecution(_ context.Context, in *athena.GetQueryExecutionInput, _ ...func(*athena.Options)) (*athena.GetQueryExecutionOutput, error) {
+	if f.hold != nil {
+		<-f.hold
+	}
+	f.mu.Lock()
+	f.running--
+	f.mu.Unlock()
 	return &athena.GetQueryExecutionOutput{QueryExecution: &atypes.QueryExecution{
 		QueryExecutionId: in.QueryExecutionId,
 		Status:           &atypes.QueryExecutionStatus{State: atypes.QueryExecutionStateSucceeded},
@@ -58,7 +74,7 @@ func strPtr(s string) *string { return &s }
 func newFakeCold(times []int64, pageSize int) (*ColdReader, *fakeAthena) {
 	f := &fakeAthena{times: times, pageSize: pageSize}
 	return &ColdReader{client: f, database: "fms", table: "telemetry_cold", output: "s3://x/", keyCol: "imei",
-		cursors: map[string]*coldCursor{}}, f
+		cursors: map[string]*coldCursor{}, queries: make(chan struct{}, coldQueriesMax)}, f
 }
 
 // walk pages through the window the way Reader.History does: over-fetch by
@@ -163,4 +179,81 @@ func TestColdBoundaryIsMidnightUTC(t *testing.T) {
 	if age := time.Since(b); age < 7*24*time.Hour || age >= 8*24*time.Hour {
 		t.Fatalf("boundary %s is %s old, want between 7 and 8 days", b, age)
 	}
+}
+
+func TestColdSameReadAtOnceRunsOneQuery(t *testing.T) {
+	c, f := newFakeCold([]int64{1000, 2000, 3000}, 10)
+	f.hold = make(chan struct{})
+	from, upper := time.UnixMilli(0), time.UnixMilli(5000)
+	first, cancel := context.WithCancel(context.Background())
+	firstErr := make(chan error)
+	go func() {
+		_, err := c.History(first, "354002392595920", from, upper, false, true, 10)
+		firstErr <- err
+	}()
+	waitFor(t, func() bool { return len(f.queriesSoFar()) == 1 })
+
+	got := make(chan []Position)
+	go func() {
+		ps, err := c.History(context.Background(), "354002392595920", from, upper, false, true, 10)
+		if err != nil {
+			t.Error(err)
+		}
+		got <- ps
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if err := <-firstErr; err == nil {
+		t.Fatal("the caller that gave up got rows")
+	}
+	close(f.hold)
+	if ps := <-got; len(ps) != 3 {
+		t.Fatalf("second caller got %d rows, want 3", len(ps))
+	}
+	if n := len(f.queriesSoFar()); n != 1 {
+		t.Fatalf("%d Athena queries, want 1", n)
+	}
+}
+
+func TestColdRunsAtMostTwoQueriesAtOnce(t *testing.T) {
+	c, f := newFakeCold([]int64{1000}, 10)
+	f.hold = make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Go(func() {
+			if _, err := c.History(context.Background(), "354002392595920", time.UnixMilli(0), time.UnixMilli(int64(5000+i)), false, true, 10); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	waitFor(t, func() bool { return len(f.queriesSoFar()) == coldQueriesMax })
+	time.Sleep(50 * time.Millisecond)
+	if n := len(f.queriesSoFar()); n != coldQueriesMax {
+		t.Fatalf("%d queries started while %d were running", n, coldQueriesMax)
+	}
+	close(f.hold)
+	wg.Wait()
+	if n := len(f.queriesSoFar()); n != 6 {
+		t.Fatalf("%d queries ran, want 6", n)
+	}
+	if f.maxRunning != coldQueriesMax {
+		t.Fatalf("%d queries ran at once, want %d", f.maxRunning, coldQueriesMax)
+	}
+}
+
+func (f *fakeAthena) queriesSoFar() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.queries...)
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for range 200 {
+		if ok() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("timed out")
 }

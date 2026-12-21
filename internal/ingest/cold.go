@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
 	atypes "github.com/aws/aws-sdk-go-v2/service/athena/types"
+	"golang.org/x/sync/singleflight"
 )
 
 // imeiRe guards the IMEI before it's interpolated into Athena SQL (the hot path
@@ -38,6 +39,12 @@ const (
 	// coldReuseMinutes lets Athena answer an identical query — the same report
 	// run twice — from its stored result instead of scanning S3 again.
 	coldReuseMinutes = 60
+	// A guess: up to 8 Athena reads at once took ingest from 2 to 10% of its
+	// 1024 MB to 55 to 68% and it was killed (2026-12-17). Measure on ECS memory.
+	coldQueriesMax = 2
+	// coldReadTimeout bounds a shared read once its callers stop waiting. No
+	// reply can be written past the server's 120 s WriteTimeout.
+	coldReadTimeout = 120 * time.Second
 )
 
 // ColdReader queries archived telemetry Parquet in S3 via Athena.
@@ -60,6 +67,9 @@ type ColdReader struct {
 
 	mu      sync.Mutex
 	cursors map[string]*coldCursor
+
+	reads   singleflight.Group
+	queries chan struct{}
 }
 
 // coldCursor is a query whose result is being paged through.
@@ -78,7 +88,7 @@ func NewColdReader(ctx context.Context, database, table, output string) (*ColdRe
 		return nil, err
 	}
 	return &ColdReader{client: athena.NewFromConfig(cfg), database: database, table: table, output: output, keyCol: "imei",
-		cursors: map[string]*coldCursor{}}, nil
+		cursors: map[string]*coldCursor{}, queries: make(chan struct{}, coldQueriesMax)}, nil
 }
 
 // NewColdReaderFor is NewColdReader with an explicit identity column, so the
@@ -94,6 +104,12 @@ func NewColdReaderFor(ctx context.Context, database, table, output, keyCol strin
 
 // run starts a query, polls to completion and returns its execution id.
 func (c *ColdReader) run(ctx context.Context, q string) (*string, error) {
+	select {
+	case c.queries <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-c.queries }()
 	reuse := int32(coldReuseMinutes)
 	start, err := c.client.StartQueryExecution(ctx, &athena.StartQueryExecutionInput{
 		QueryString:           &q,
@@ -197,6 +213,24 @@ func (c *ColdReader) keep(key string, cur *coldCursor) {
 // the previous page of the same window reads on from that query's result
 // instead of starting a new one (see ColdReader).
 func (c *ColdReader) rows(ctx context.Context, cols, id string, lower, upper time.Time, lowerStrict, upperExclusive bool, limit int) ([]atypes.Row, error) {
+	key := fmt.Sprintf("%s|%s|%d|%d|%t|%t|%d", cols, id, lower.UnixMilli(), upper.UnixMilli(), lowerStrict, upperExclusive, limit)
+	ch := c.reads.DoChan(key, func() (any, error) {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coldReadTimeout)
+		defer cancel()
+		return c.read(rctx, cols, id, lower, upper, lowerStrict, upperExclusive, limit)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.([]atypes.Row), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *ColdReader) read(ctx context.Context, cols, id string, lower, upper time.Time, lowerStrict, upperExclusive bool, limit int) ([]atypes.Row, error) {
 	key := fmt.Sprintf("%s|%d|%t", id, upper.UnixMilli(), upperExclusive)
 	cur := c.take(key, lower, lowerStrict)
 	if cur == nil {
