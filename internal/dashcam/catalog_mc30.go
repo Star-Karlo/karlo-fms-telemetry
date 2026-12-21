@@ -16,13 +16,18 @@ type alarm struct {
 // Ranges no source gives are Karlo's choice.
 const karloRange = "range set by Karlo; neither VSS web nor the manual gives one"
 
+// preRecordNote explains the pre-record setting and how far it is proven.
+const preRecordNote = "seconds of video kept from before the alert; Howen suggests 3 to 5, every alert came with 5 (clips 1-5 Dec 2026 started 5 s before). " +
+	"Writes proven on camera 2595003744 on 21 Dec 2026 (5, 8, 30 and back); a clip recorded with another value is not seen yet. " +
+	"The time after the alert is a camera-wide setting not offered yet"
+
 func mc30Catalog() *Catalog {
 	var es []CatalogEntry
 	add := func(e CatalogEntry) { es = append(es, e) }
 
 	// DMS: one group per driver alert. The manual's Speed / Interval /
-	// TriggerHold are limit / delay / AlmTrigerHoldTime; "Buzzer" is the
-	// alert voice in the cab. Karlo's "Settingan Standar dms adas" sheet uses
+	// TriggerHold / Pre-Recording are limit / delay / AlmTrigerHoldTime /
+	// holdtime; "Buzzer" is the alert voice in the cab. Karlo's "Settingan Standar dms adas" sheet uses
 	// the same three numbers.
 	dms := []alarm{
 		{"phone", "call_alarm", "Phone call", "Menelepon"},
@@ -47,6 +52,7 @@ func mc30Catalog() *Catalog {
 		add(CatalogEntry{Key: g + ".trigger_hold_s", Group: g, Segment: "DMS", Path: a.path + ".AlmTrigerHoldTime",
 			LabelEN: a.en + ": how long before it alerts", LabelID: a.id + ": lama kejadian sebelum alert",
 			Type: TypeFloat, Unit: "s", Min: ptr(0.5), Max: ptr(10), Level: LevelAdvanced, Confirmed: true})
+		add(preRecord(g, "DMS", a))
 		add(voice(g, "DMS", a))
 		add(recordVideo(g, "DMS", a))
 	}
@@ -77,6 +83,7 @@ func mc30Catalog() *Catalog {
 			LabelEN: a.en + ": sensitivity", LabelID: a.id + ": sensitivitas",
 			Type: TypeInt, Min: ptr(0), Max: ptr(15), Level: LevelAdvanced, Confirmed: true,
 			Note: "VSS web range; which end is more sensitive is not documented"})
+		add(preRecord(g, "ADAS", a))
 		add(voice(g, "ADAS", a))
 		add(recordVideo(g, "ADAS", a))
 	}
@@ -194,6 +201,15 @@ func voice(group, segment string, a alarm) CatalogEntry {
 	return CatalogEntry{Key: group + ".voice_warning", Group: group, Segment: segment, Path: a.path + ".linkBuzzer",
 		LabelEN: a.en + ": voice warning in the cab", LabelID: a.id + ": peringatan suara di kabin",
 		Type: TypeBool, Level: LevelBasic, Confirmed: true}
+}
+
+// preRecord is the manual's "Pre-Recording" of a DMS or ADAS alert, kept in
+// holdtime. (In SPEED and GSENSOR the same field name is the wait before
+// alerting.) The camera took 30; Karlo allows up to 30.
+func preRecord(group, segment string, a alarm) CatalogEntry {
+	return CatalogEntry{Key: group + ".pre_record_s", Group: group, Segment: segment, Path: a.path + ".holdtime",
+		LabelEN: a.en + ": video before the alert", LabelID: a.id + ": rekaman video sebelum alert",
+		Type: TypeInt, Unit: "s", Min: ptr(0), Max: ptr(30), Level: LevelAdvanced, Confirmed: true, Note: preRecordNote}
 }
 
 func recordVideo(group, segment string, a alarm) CatalogEntry {

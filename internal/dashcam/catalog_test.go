@@ -102,6 +102,8 @@ func TestCatalogMatchesARealCamera(t *testing.T) {
 		"adas.hmw.interval_s":                 int64(30),
 		"overtime.alarm_after_min":            int64(240),
 		"speed.harsh_braking.limit_kmh_per_s": int64(10),
+		"dms.phone.pre_record_s":              int64(5),
+		"adas.ldw.pre_record_s":               int64(5),
 	} {
 		if values[k] != want {
 			t.Errorf("%s = %#v, want %#v", k, values[k], want)
@@ -118,6 +120,7 @@ func TestCatalogValueChecks(t *testing.T) {
 		"dms.phone.enabled":          false,
 		"overtime.mode":              float64(1),
 		"voice.volume":               json.Number("3"),
+		"adas.fcw.pre_record_s":      json.Number("8"),
 	}
 	changes, err := c.changesFor(good)
 	if err != nil {
@@ -128,7 +131,8 @@ func TestCatalogValueChecks(t *testing.T) {
 		t.Errorf("smoke_alarm changes = %v", smoke)
 	}
 	if changes["DMS"]["call_alarm"].(map[string]any)["enable"] != "0" ||
-		changes["OVERTIME_DRIVING"]["workMode"] != "1" || changes["LANGUAGE"]["VoiceVolume"] != "3" {
+		changes["OVERTIME_DRIVING"]["workMode"] != "1" || changes["LANGUAGE"]["VoiceVolume"] != "3" ||
+		changes["ADAS"]["fcw_alarm"].(map[string]any)["holdtime"] != "8" {
 		t.Errorf("changes = %v", changes)
 	}
 
@@ -140,6 +144,7 @@ func TestCatalogValueChecks(t *testing.T) {
 		"unconfirmed setting":  {map[string]any{"gsensor.impact.limit_raw": 50}, true},
 		"above the range":      {map[string]any{"voice.volume": 9}, false},
 		"below the range":      {map[string]any{"dms.smoking.trigger_hold_s": 0.1}, false},
+		"pre-record too long":  {map[string]any{"dms.phone.pre_record_s": 31}, false},
 		"fraction for a whole": {map[string]any{"dms.smoking.interval_s": 1.5}, false},
 		"text for a number":    {map[string]any{"dms.smoking.interval_s": "300"}, false},
 		"number for on/off":    {map[string]any{"dms.smoking.enabled": 1}, false},

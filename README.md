@@ -224,6 +224,15 @@ which camera before it calls; this service records the actor.
   against), VSS web's parameter pages for labels, options and ranges, and the
   Howen MC30-01H manual for meanings. Where none gives a range, the entry's
   note says the range is Karlo's.
+- **Alert video length.** Every DMS and ADAS alert has
+  `<alert>.pre_record_s` (field `holdtime`): seconds of video kept from before
+  the alert, 0 to 30. The clips of 1-5 Dec 2026 all started 5 s before the
+  alert and ran 4-5 s after it, matching the value 5 on every alert. Writes
+  were proven on camera 2595003744 on 21 Dec 2026; a clip recorded with another
+  value has not been seen yet, because no alarm has reached Karlo's VSS since
+  5 Dec. The seconds after the alert are a camera-wide storage setting whose
+  segment Howen has not named yet, so it is not offered. In SPEED and GSENSOR
+  the same field name, `holdtime`, is the wait before alerting.
 - **Alert voice packages** change what the camera says on its own alerts
   (phone call, smoking, ...); voice files are what the platform tells it to
   play. A package is stored on VSS as `CustomVoice.tar`, the name the MC30
