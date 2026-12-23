@@ -151,7 +151,7 @@ func TestIntercomAndListenLinks(t *testing.T) {
 	rec := call(t, r, http.MethodGet, "/v1/dashcams/CAM1/intercom?actor=fms:user:1", nil)
 	var link linkResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &link)
-	if rec.Code != http.StatusOK || !strings.HasPrefix(link.URL, "https://vss-web.karlo.id:36301/vss/apiPage/dialog.html?") {
+	if rec.Code != http.StatusOK || !strings.HasPrefix(link.URL, "https://vss-web.karlo.id/vss/apiPage/dialog.html?") {
 		t.Fatalf("intercom: code %d body %s", rec.Code, rec.Body)
 	}
 	rec = call(t, r, http.MethodGet, "/v1/dashcams/CAM1/listen?channel=2&actor=fms:user:1", nil)

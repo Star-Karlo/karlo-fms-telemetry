@@ -1274,7 +1274,7 @@ const docTemplate = `{
                         "ServiceToken": []
                     }
                 ],
-                "description": "Mints the VSS intercom page (dialog.html) for the browser to open in a frame with microphone permission (allow=\"microphone\"). The page needs https on port 36301 of the public VSS host. The VSS token travels in the URL: open it at once, do not store it. One talker per camera at a time. Logged in the camera's command log.",
+                "description": "Mints the VSS intercom page (dialog.html) for the browser to open in a frame with microphone permission (allow=\"microphone; autoplay\"). The page is on the public VSS host's https port (443); its audio connects to port 36301, which needs a valid certificate too. The VSS token travels in the URL: open it at once, do not store it. One talker per camera at a time. Logged in the camera's command log.",
                 "produces": [
                     "application/json"
                 ],
