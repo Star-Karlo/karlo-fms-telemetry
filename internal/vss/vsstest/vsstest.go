@@ -29,7 +29,10 @@ type Fake struct {
 	// DeviceType is what findAll reports as every device's type; empty =
 	// MC30-01, the model Karlo runs.
 	DeviceType string
+	// DeviceTypes overrides DeviceType for single devices.
+	DeviceTypes map[string]string
 
+	DeviceLists    atomic.Int32 // /vss/vehicle/findAll.action calls
 	SDPulls        atomic.Int32 // /vss/webdownrecord/insert.action calls
 	EvidenceSearch atomic.Int32 // /vss/record/evidenceToRetrieve.action calls
 
@@ -87,9 +90,13 @@ func (f *Fake) Handler() http.Handler {
 		env(w, 10000, "Success", map[string]string{"token": "fake-token", "pid": "fake-pid"})
 	})
 	mux.HandleFunc("/vss/vehicle/findAll.action", func(w http.ResponseWriter, _ *http.Request) {
+		f.DeviceLists.Add(1)
 		list := []map[string]any{}
 		for _, d := range f.Devices {
-			dt := f.DeviceType
+			dt := f.DeviceTypes[d]
+			if dt == "" {
+				dt = f.DeviceType
+			}
 			if dt == "" {
 				dt = "MC30-01"
 			}

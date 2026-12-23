@@ -21,6 +21,10 @@ const preRecordNote = "seconds of video kept from before the alert; Howen sugges
 	"Writes proven on camera 2595003744 on 21 Dec 2026 (5, 8, 30 and back); a clip recorded with another value is not seen yet. " +
 	"The time after the alert is a camera-wide setting not offered yet"
 
+// preRecordUnproven is preRecordNote for the alerts whose write no camera has
+// taken yet. Its text is also the 403's reason.
+const preRecordUnproven = "seconds of video kept from before the alert; the camera reports 5, but no write has been tried on a camera yet"
+
 func mc30Catalog() *Catalog {
 	var es []CatalogEntry
 	add := func(e CatalogEntry) { es = append(es, e) }
@@ -52,7 +56,7 @@ func mc30Catalog() *Catalog {
 		add(CatalogEntry{Key: g + ".trigger_hold_s", Group: g, Segment: "DMS", Path: a.path + ".AlmTrigerHoldTime",
 			LabelEN: a.en + ": how long before it alerts", LabelID: a.id + ": lama kejadian sebelum alert",
 			Type: TypeFloat, Unit: "s", Min: ptr(0.5), Max: ptr(10), Level: LevelAdvanced, Confirmed: true})
-		add(preRecord(g, "DMS", a))
+		add(preRecord(g, "DMS", a, true, preRecordNote))
 		add(voice(g, "DMS", a))
 		add(recordVideo(g, "DMS", a))
 	}
@@ -61,6 +65,13 @@ func mc30Catalog() *Catalog {
 	fatigue := alarm{"fatigue", "fatigue_driving_alarm", "Fatigue", "Kelelahan"}
 	add(onOff("dms.fatigue", "DMS", fatigue, LevelBasic))
 	add(voice("dms.fatigue", "DMS", fatigue))
+	for _, a := range []alarm{
+		{"eyes_closed_severe", "close_eys_serious_alarm", "Severe eye closure", "Mata terpejam berat"},
+		fatigue,
+		{"yawning_severe", "yawn_serious_alarm", "Severe yawning", "Menguap berat"},
+	} {
+		add(preRecord("dms."+a.key, "DMS", a, false, preRecordUnproven))
+	}
 
 	// ADAS: forward camera alerts. Sensitivity 0-15 is from VSS web. ADAS's
 	// AlmTrigerHoldTime is not shown in VSS web and is left out.
@@ -83,7 +94,7 @@ func mc30Catalog() *Catalog {
 			LabelEN: a.en + ": sensitivity", LabelID: a.id + ": sensitivitas",
 			Type: TypeInt, Min: ptr(0), Max: ptr(15), Level: LevelAdvanced, Confirmed: true,
 			Note: "VSS web range; which end is more sensitive is not documented"})
-		add(preRecord(g, "ADAS", a))
+		add(preRecord(g, "ADAS", a, true, preRecordNote))
 		add(voice(g, "ADAS", a))
 		add(recordVideo(g, "ADAS", a))
 	}
@@ -206,10 +217,10 @@ func voice(group, segment string, a alarm) CatalogEntry {
 // preRecord is the manual's "Pre-Recording" of a DMS or ADAS alert, kept in
 // holdtime. (In SPEED and GSENSOR the same field name is the wait before
 // alerting.) The camera took 30; Karlo allows up to 30.
-func preRecord(group, segment string, a alarm) CatalogEntry {
+func preRecord(group, segment string, a alarm, confirmed bool, note string) CatalogEntry {
 	return CatalogEntry{Key: group + ".pre_record_s", Group: group, Segment: segment, Path: a.path + ".holdtime",
 		LabelEN: a.en + ": video before the alert", LabelID: a.id + ": rekaman video sebelum alert",
-		Type: TypeInt, Unit: "s", Min: ptr(0), Max: ptr(30), Level: LevelAdvanced, Confirmed: true, Note: preRecordNote}
+		Type: TypeInt, Unit: "s", Min: ptr(0), Max: ptr(30), Level: LevelAdvanced, Confirmed: confirmed, Note: note}
 }
 
 func recordVideo(group, segment string, a alarm) CatalogEntry {

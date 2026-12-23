@@ -25,7 +25,8 @@ package dashcam
 // SETTINGS SAFETY: a settings write may only touch segments listed in
 // VSS_SETTINGS_WRITABLE ("*" = any). Empty = no writes at all. The segments in
 // neverWritable are refused even with "*": each can cut a camera off from VSS,
-// which takes a truck visit to undo.
+// which takes a truck visit to undo. A write by Karlo key is checked against the
+// camera model's catalog instead, whose entries are never in those segments.
 //
 // Restart, factory reset, fuel cut and power cut (apiVehicleControl actions
 // 1, 2, 5-8) are deliberately not offered.
@@ -56,6 +57,9 @@ const (
 	KindText       = "text"
 	KindVoiceIssue = "voice_issue"
 	KindVoicePlay  = "voice_play"
+	// KindSettingValues asks for settings by Karlo key. The job is stored as
+	// KindSettings, carrying the camera's own fields.
+	KindSettingValues = "setting_values"
 )
 
 // Target states.
@@ -211,7 +215,7 @@ func (c *Control) validate(kind string, p *Payload) error {
 			return errors.New("pcm_no is required")
 		}
 	default:
-		return fmt.Errorf("kind must be one of %s, %s, %s, %s", KindSettings, KindText, KindVoiceIssue, KindVoicePlay)
+		return fmt.Errorf("kind must be one of %s, %s, %s, %s, %s", KindSettings, KindSettingValues, KindText, KindVoiceIssue, KindVoicePlay)
 	}
 	return nil
 }
@@ -417,8 +421,9 @@ func randomID(prefix string, n int) string {
 
 // ---- jobs ------------------------------------------------------------------
 
-// createJob stores a job and one pending target per camera.
-func (c *Control) createJob(ctx context.Context, kind string, p Payload, actor string, devices []string, ttl time.Duration) (string, error) {
+// createJob stores a job and one target per camera: pending, or failed with the
+// reason for a camera in refused, which is then never sent to.
+func (c *Control) createJob(ctx context.Context, kind string, p Payload, actor string, devices []string, refused map[string]string, ttl time.Duration) (string, error) {
 	id := randomID("cj_", 8)
 	tx, err := c.pool.Begin(ctx)
 	if err != nil {
@@ -432,8 +437,12 @@ INSERT INTO dashcam_control_jobs (id, kind, payload, actor, expires_at) VALUES (
 	}
 	b := &pgx.Batch{}
 	for _, d := range devices {
-		b.Queue(`INSERT INTO dashcam_control_targets (job_id, device_id, session_id) VALUES ($1, $2, $3)`,
-			id, d, randomID("s", 8))
+		status, reason := statusPending, refused[d]
+		if reason != "" {
+			status = statusFailed
+		}
+		b.Queue(`INSERT INTO dashcam_control_targets (job_id, device_id, session_id, status, last_error) VALUES ($1, $2, $3, $4, NULLIF($5, ''))`,
+			id, d, randomID("s", 8), status, reason)
 	}
 	if err := tx.SendBatch(ctx, b).Close(); err != nil {
 		return "", err
@@ -508,12 +517,18 @@ SELECT EXISTS (SELECT 1 FROM dashcam_control_targets t JOIN dashcam_control_jobs
 
 // claim marks up to 50 waiting targets of online cameras as sending, oldest
 // job first. SKIP LOCKED keeps two ingest tasks from sending the same command.
+// A camera's settings jobs go one at a time: sent together, an older one that
+// fails and is retried would overwrite the newer value.
 func (c *Control) claim(ctx context.Context, online []string) ([]claimed, error) {
 	rows, err := c.pool.Query(ctx, `
 WITH c AS (
   SELECT t.job_id, t.device_id
   FROM dashcam_control_targets t JOIN dashcam_control_jobs j ON j.id = t.job_id
   WHERE t.status = 'pending' AND j.expires_at > now() AND t.device_id = ANY($1)
+    AND NOT (j.kind = 'settings' AND EXISTS (
+      SELECT 1 FROM dashcam_control_targets ot JOIN dashcam_control_jobs oj ON oj.id = ot.job_id
+      WHERE ot.device_id = t.device_id AND ot.status IN ('pending', 'sending') AND oj.kind = 'settings'
+        AND (oj.created_at, oj.id) < (j.created_at, j.id)))
   ORDER BY j.created_at
   LIMIT 50
   FOR UPDATE OF t SKIP LOCKED

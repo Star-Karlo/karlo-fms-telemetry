@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -341,12 +342,14 @@ func (h *Handler) listen(w http.ResponseWriter, r *http.Request) {
 
 // ControlJobRequest queues one command for many cameras.
 type ControlJobRequest struct {
-	// settings | text | voice_issue | voice_play
+	// settings | setting_values | text | voice_issue | voice_play
 	Kind      string   `json:"kind" example:"text"`
 	Actor     string   `json:"actor" example:"fms:user:42"`
 	DeviceIDs []string `json:"device_ids"`
 	// How long to wait for offline cameras; default 1440 (24 h), max 10080 (7 days).
 	ExpiresInMinutes int `json:"expires_in_minutes,omitempty"`
+	// setting_values: Karlo key -> value, e.g. {"dms.phone.pre_record_s":10}.
+	Values map[string]any `json:"values,omitempty" swaggertype:"object"`
 	Payload
 }
 
@@ -359,7 +362,7 @@ type ControlJobAccepted struct {
 // createControlJob godoc
 //
 //	@Summary		Send one command to many cameras (queued)
-//	@Description	Queues the command for every camera listed. Each camera gets it when it is online (checked every 30 s); a refusal is retried up to 3 times; a camera still offline when the job expires is marked expired. kind=settings takes settings (segments must be in VSS_SETTINGS_WRITABLE); kind=text takes content and speak; kind=voice_issue takes voice_package_no and delivers that package to each camera, finishing when VSS reports delivery; kind=voice_play takes pcm_no and has each camera play a PCM file it already holds. Poll GET /v1/dashcams/control-jobs/{jobId}.
+//	@Description	Queues the command for every camera listed. Each camera gets it when it is online (checked every 30 s); a refusal is retried up to 3 times; a camera still offline when the job expires is marked expired. kind=settings takes settings (segments must be in VSS_SETTINGS_WRITABLE); kind=setting_values takes values by Karlo key, checked like PUT /settings/values (403 for a key not in the catalog or not confirmed, 400 for a value out of range), and is stored as a settings job with the camera's own fields: a camera VSS does not know, or whose model has no catalog, is failed with the reason while the others are queued, and it is 404 only when no camera can be used; kind=text takes content and speak; kind=voice_issue takes voice_package_no and delivers that package to each camera, finishing when VSS reports delivery; kind=voice_play takes pcm_no and has each camera play a PCM file it already holds. A camera's queued settings are sent one job at a time, oldest first. Poll GET /v1/dashcams/control-jobs/{jobId}.
 //	@Tags			dashcam control
 //	@Accept			json
 //	@Produce		json
@@ -367,6 +370,8 @@ type ControlJobAccepted struct {
 //	@Success		202	{object}	dashcam.ControlJobAccepted
 //	@Failure		400	{object}	map[string]string
 //	@Failure		403	{object}	map[string]string
+//	@Failure		404	{object}	map[string]string
+//	@Failure		502	{object}	map[string]string
 //	@Failure		503	{object}	map[string]string
 //	@Security	IngestKey
 //	@Security	ServiceToken
@@ -381,9 +386,12 @@ func (h *Handler) createControlJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.ctl.validate(req.Kind, &req.Payload); err != nil {
-		badPayload(w, err)
-		return
+	byKey := req.Kind == KindSettingValues
+	if !byKey {
+		if err := h.ctl.validate(req.Kind, &req.Payload); err != nil {
+			badPayload(w, err)
+			return
+		}
 	}
 	devices := dedupe(req.DeviceIDs)
 	if len(devices) == 0 || len(devices) > maxJobDevices {
@@ -394,16 +402,74 @@ func (h *Handler) createControlJob(w http.ResponseWriter, r *http.Request) {
 	if req.ExpiresInMinutes > 0 {
 		ttl = min(time.Duration(req.ExpiresInMinutes)*time.Minute, maxJobTTL)
 	}
+	kind, payload := req.Kind, req.Payload
+	var refused map[string]string
+	if byKey {
+		var changes map[string]map[string]any
+		if changes, refused, ok = h.settingsByKey(w, r, devices, req.Values); !ok {
+			return
+		}
+		kind, payload = KindSettings, Payload{Settings: changes}
+	}
 	if !h.needDB(w) {
 		return
 	}
-	id, err := h.ctl.createJob(r.Context(), req.Kind, req.Payload, actor, devices, ttl)
+	id, err := h.ctl.createJob(r.Context(), kind, payload, actor, devices, refused, ttl)
 	if err != nil {
 		log.Printf("dashcam control: create job: %v", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "control queue unavailable"})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, ControlJobAccepted{JobID: id, Cameras: len(devices)})
+}
+
+// settingsByKey turns values by Karlo key into the camera fields of one job for
+// devices. refused holds the cameras that cannot take them, with the reason.
+// When no job can be made it answers the request itself and ok is false.
+func (h *Handler) settingsByKey(w http.ResponseWriter, r *http.Request, devices []string, values map[string]any) (changes map[string]map[string]any, refused map[string]string, ok bool) {
+	// One list, not deviceModel: that would be a VSS call per camera.
+	known, err := h.vss.ListDevices(r.Context(), "")
+	if err != nil {
+		h.fail(w, err)
+		return nil, nil, false
+	}
+	models := make(map[string]string, len(known))
+	for _, d := range known {
+		models[d.DeviceNo] = d.DeviceType
+	}
+	refused = map[string]string{}
+	checked := map[*Catalog]bool{}
+	for _, d := range devices {
+		model, found := models[d]
+		if !found {
+			refused[d] = "VSS has no device " + d
+			continue
+		}
+		c, found := CatalogFor(model)
+		if !found {
+			refused[d] = "no settings catalog for model " + model
+			continue
+		}
+		if checked[c] {
+			continue
+		}
+		checked[c] = true
+		fields, err := c.changesFor(values)
+		if err != nil {
+			badPayload(w, err)
+			return nil, nil, false
+		}
+		if changes != nil && !reflect.DeepEqual(fields, changes) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "these cameras' models keep the settings in different fields; send one job per model"})
+			return nil, nil, false
+		}
+		changes = fields
+	}
+	if len(refused) == len(devices) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "none of these cameras can take settings by key: " + refused[devices[0]]})
+		return nil, nil, false
+	}
+	return changes, refused, true
 }
 
 func dedupe(in []string) []string {

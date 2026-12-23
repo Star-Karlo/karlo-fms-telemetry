@@ -92,8 +92,8 @@ func NewHandler(pool *pgxpool.Pool, auth func(*http.Request) bool) *Handler {
 func (h *Handler) Routes(r chi.Router) { r.Get("/v1/command-log", h.list) }
 
 // A camera writes its log row when the command is sent, so a queued command that
-// was never sent (the camera stayed offline) is only in the job's own row: the
-// third part.
+// was never sent (the camera stayed offline, or was refused when the job was
+// made) is only in the job's own row: the third part.
 const query = `
 SELECT id, source, device_id, model, action, kind, actor, status, error, job_id, at, updated_at, requested, before, after
 FROM (
@@ -113,7 +113,7 @@ FROM (
          CASE j.kind WHEN 'settings' THEN 'write' ELSE 'other' END, j.kind,
          j.actor, t.status, t.last_error, j.id, j.created_at, t.updated_at, j.payload, NULL, NULL
   FROM dashcam_control_targets t JOIN dashcam_control_jobs j ON j.id = t.job_id
-  WHERE t.status IN ('pending', 'expired')
+  WHERE t.status IN ('pending', 'expired') OR (t.status = 'failed' AND t.attempts = 0)
 ) l
 WHERE ($1 = '' OR source = $1) AND ($2 = '' OR device_id = $2)
   AND ($3 = '' OR strpos(lower(actor), lower($3)) > 0)

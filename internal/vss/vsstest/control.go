@@ -50,14 +50,14 @@ func (f *Fake) accessMode(device string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.offline[device] {
-		return 0
+		return -1
 	}
 	return 5
 }
 
 // reachable answers 10043 for an offline or unknown camera.
 func (f *Fake) reachable(w http.ResponseWriter, device string) bool {
-	if !slices.Contains(f.Devices, device) || f.accessMode(device) == 0 {
+	if !slices.Contains(f.Devices, device) || f.accessMode(device) < 0 {
 		env(w, 10043, "device offline", nil)
 		return false
 	}

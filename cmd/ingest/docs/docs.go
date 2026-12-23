@@ -735,7 +735,7 @@ const docTemplate = `{
                         "ServiceToken": []
                     }
                 ],
-                "description": "Queues the command for every camera listed. Each camera gets it when it is online (checked every 30 s); a refusal is retried up to 3 times; a camera still offline when the job expires is marked expired. kind=settings takes settings (segments must be in VSS_SETTINGS_WRITABLE); kind=text takes content and speak; kind=voice_issue takes voice_package_no and delivers that package to each camera, finishing when VSS reports delivery; kind=voice_play takes pcm_no and has each camera play a PCM file it already holds. Poll GET /v1/dashcams/control-jobs/{jobId}.",
+                "description": "Queues the command for every camera listed. Each camera gets it when it is online (checked every 30 s); a refusal is retried up to 3 times; a camera still offline when the job expires is marked expired. kind=settings takes settings (segments must be in VSS_SETTINGS_WRITABLE); kind=setting_values takes values by Karlo key, checked like PUT /settings/values (403 for a key not in the catalog or not confirmed, 400 for a value out of range), and is stored as a settings job with the camera's own fields: a camera VSS does not know, or whose model has no catalog, is failed with the reason while the others are queued, and it is 404 only when no camera can be used; kind=text takes content and speak; kind=voice_issue takes voice_package_no and delivers that package to each camera, finishing when VSS reports delivery; kind=voice_play takes pcm_no and has each camera play a PCM file it already holds. A camera's queued settings are sent one job at a time, oldest first. Poll GET /v1/dashcams/control-jobs/{jobId}.",
                 "consumes": [
                     "application/json"
                 ],
@@ -775,6 +775,24 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -3805,7 +3823,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "kind": {
-                    "description": "settings | text | voice_issue | voice_play",
+                    "description": "settings | setting_values | text | voice_issue | voice_play",
                     "type": "string",
                     "example": "text"
                 },
@@ -3823,6 +3841,10 @@ const docTemplate = `{
                 },
                 "speak": {
                     "type": "boolean"
+                },
+                "values": {
+                    "description": "setting_values: Karlo key -\u003e value, e.g. {\"dms.phone.pre_record_s\":10}.",
+                    "type": "object"
                 },
                 "voice_package_no": {
                     "description": "voice_issue: the voice package (from POST /v1/dashcams/voice-files) to deliver.",
