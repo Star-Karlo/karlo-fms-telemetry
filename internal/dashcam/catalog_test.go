@@ -104,6 +104,9 @@ func TestCatalogMatchesARealCamera(t *testing.T) {
 		"speed.harsh_braking.limit_kmh_per_s": int64(10),
 		"dms.phone.pre_record_s":              int64(5),
 		"adas.ldw.pre_record_s":               int64(5),
+		"dms.eyes_closed_severe.pre_record_s": int64(5),
+		"dms.fatigue.pre_record_s":            int64(5),
+		"dms.yawning_severe.pre_record_s":     int64(5),
 	} {
 		if values[k] != want {
 			t.Errorf("%s = %#v, want %#v", k, values[k], want)
@@ -142,6 +145,9 @@ func TestCatalogValueChecks(t *testing.T) {
 	}{
 		"unknown key":          {map[string]any{"dms.smokin.interval_s": 1}, true},
 		"unconfirmed setting":  {map[string]any{"gsensor.impact.limit_raw": 50}, true},
+		"severe eye closure":   {map[string]any{"dms.eyes_closed_severe.pre_record_s": 8}, true},
+		"fatigue":              {map[string]any{"dms.fatigue.pre_record_s": 8}, true},
+		"severe yawning":       {map[string]any{"dms.yawning_severe.pre_record_s": 8}, true},
 		"above the range":      {map[string]any{"voice.volume": 9}, false},
 		"below the range":      {map[string]any{"dms.smoking.trigger_hold_s": 0.1}, false},
 		"pre-record too long":  {map[string]any{"dms.phone.pre_record_s": 31}, false},
@@ -158,6 +164,23 @@ func TestCatalogValueChecks(t *testing.T) {
 		}
 		if errors.Is(err, errNotWritable) != tc.forbidden {
 			t.Errorf("%s: %v; forbidden=%v", name, err, tc.forbidden)
+		}
+	}
+}
+
+// The range holds whether or not the setting is confirmed yet.
+func TestDrowsinessPreRecordRange(t *testing.T) {
+	c := mc30(t)
+	for _, key := range []string{"dms.eyes_closed_severe.pre_record_s", "dms.fatigue.pre_record_s", "dms.yawning_severe.pre_record_s"} {
+		e, ok := c.Entry(key)
+		if !ok {
+			t.Fatalf("no %s", key)
+		}
+		if v, err := e.toCamera(30); err != nil || v != "30" {
+			t.Errorf("%s 30: %v %v", key, v, err)
+		}
+		if _, err := e.toCamera(31); err == nil {
+			t.Errorf("%s: 31 accepted", key)
 		}
 	}
 }
@@ -214,6 +237,9 @@ func TestCatalogEndpoints(t *testing.T) {
 	}
 	if code := put(map[string]any{"gsensor.impact.limit_raw": 50}); code != http.StatusForbidden {
 		t.Fatalf("unconfirmed: %d", code)
+	}
+	if code := put(map[string]any{"dms.fatigue.pre_record_s": 8}); code != http.StatusForbidden {
+		t.Fatalf("not proven on a camera: %d", code)
 	}
 	if code := put(map[string]any{"voice.volume": 9}); code != http.StatusBadRequest {
 		t.Fatalf("out of range: %d", code)

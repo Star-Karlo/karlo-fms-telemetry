@@ -104,6 +104,15 @@ func TestList(t *testing.T) {
 	exec(`INSERT INTO dashcam_control_targets (job_id, device_id, status, session_id) VALUES
 		('cl-2', 'CL-CAM2', 'expired', 'cl-s1'), ('cl-2', 'CL-CAM3', 'done', 'cl-s2')`) // done: its row is in dashcam_commands
 
+	// Refused when the job was made (0 attempts): only here. Failed after a send:
+	// its row is in dashcam_commands, and must not show twice.
+	exec(`INSERT INTO dashcam_control_jobs (id, kind, payload, actor, created_at, expires_at)
+		VALUES ('cl-3', 'settings', '{"settings":{"DMS":{"call_alarm":{"holdtime":"8"}}}}', 'Test:cl4', '2020-01-03T05:00:00Z', '2020-01-04Z')`)
+	exec(`INSERT INTO dashcam_control_targets (job_id, device_id, status, attempts, last_error, session_id) VALUES
+		('cl-3', 'CL-CAM4', 'failed', 0, 'VSS has no device CL-CAM4', 'cl-s3'), ('cl-3', 'CL-CAM5', 'failed', 3, 'refused', 'cl-s4')`)
+	exec(`INSERT INTO dashcam_commands (device_id, kind, actor, job_id, request, outcome, error, created_at) VALUES
+		('CL-CAM5', 'settings', 'Test:cl4', 'cl-3', '{"settings":{"DMS":{"call_alarm":{"holdtime":"8"}}}}', 'failed', 'refused', '2020-01-03T04:00:00Z')`)
+
 	allowed := true
 	r := chi.NewRouter()
 	NewHandler(pool, func(*http.Request) bool { return allowed }).Routes(r)
@@ -137,6 +146,15 @@ func TestList(t *testing.T) {
 	}
 	if x := all.Items[4]; x.Error != nil || x.Text != nil || x.Model != nil {
 		t.Fatalf("a row kept the previous row's values: %s", asJSON(x))
+	}
+
+	_, failed := get("from=2020-01-03T00:00:00Z&to=2020-01-04T00:00:00Z&status=failed")
+	if got := devices(failed); !slices.Equal(got, []string{"CL-CAM4 write failed", "CL-CAM5 write failed"}) {
+		t.Fatalf("failed: %v", got)
+	}
+	if x := failed.Items[0]; x.Error == nil || *x.Error != "VSS has no device CL-CAM4" ||
+		len(x.Changes) != 1 || x.Changes[0].Key != "dms.phone.pre_record_s" || asJSON(x.Changes[0].Requested) != "8" {
+		t.Fatalf("refused camera: %s", asJSON(x))
 	}
 
 	// Page by page gives the same rows, also where two share one timestamp.

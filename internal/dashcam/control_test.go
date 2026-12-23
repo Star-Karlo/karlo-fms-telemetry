@@ -151,7 +151,7 @@ func TestIntercomAndListenLinks(t *testing.T) {
 	rec := call(t, r, http.MethodGet, "/v1/dashcams/CAM1/intercom?actor=fms:user:1", nil)
 	var link linkResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &link)
-	if rec.Code != http.StatusOK || !strings.HasPrefix(link.URL, "https://vss-web.karlo.id:36301/vss/apiPage/dialog.html?") {
+	if rec.Code != http.StatusOK || !strings.HasPrefix(link.URL, "https://vss-web.karlo.id/vss/apiPage/dialog.html?") {
 		t.Fatalf("intercom: code %d body %s", rec.Code, rec.Body)
 	}
 	rec = call(t, r, http.MethodGet, "/v1/dashcams/CAM1/listen?channel=2&actor=fms:user:1", nil)
@@ -240,5 +240,53 @@ func TestMergeSettingsRefusesWhatTheCameraDoesNotHave(t *testing.T) {
 		if _, err := mergeSettings(before, map[string]map[string]any{"DMS": change}); err == nil {
 			t.Errorf("%s: accepted; want refused", name)
 		}
+	}
+}
+
+// A job by Karlo key is checked before it is queued, as PUT /settings/values is.
+func TestSettingValuesJobIsChecked(t *testing.T) {
+	h, fake, r := controlHandler(t) // VSS_SETTINGS_WRITABLE empty
+	// A second model that keeps the same setting in another field.
+	register(&Catalog{Model: "TEST-2", Entries: []CatalogEntry{{Key: "dms.phone.pre_record_s", Group: "dms.phone", Segment: "DMS",
+		Path: "phone.pre", Type: TypeInt, Min: ptr(0), Max: ptr(30), Confirmed: true}}})
+	t.Cleanup(func() { delete(catalogs, "TEST-2") })
+	fake.Devices = append(fake.Devices, "CAM3", "CAM4")
+	fake.DeviceTypes = map[string]string{"CAM3": "TEST-2", "CAM4": "XX-1"}
+
+	phone := map[string]any{"dms.phone.pre_record_s": 8}
+	for name, tc := range map[string]struct {
+		devices []string
+		values  map[string]any
+		code    int
+	}{
+		// 503: the checks passed, and there is no database to queue it in.
+		"good":              {[]string{"CAM1", "CAM2"}, phone, http.StatusServiceUnavailable},
+		"beside a bad one":  {[]string{"NOPE", "CAM4", "CAM1"}, phone, http.StatusServiceUnavailable},
+		"unknown key":       {[]string{"CAM1"}, map[string]any{"dms.phon.pre_record_s": 8}, http.StatusForbidden},
+		"not proven yet":    {[]string{"CAM1"}, map[string]any{"dms.fatigue.pre_record_s": 8}, http.StatusForbidden},
+		"out of range":      {[]string{"CAM1"}, map[string]any{"dms.phone.pre_record_s": 31}, http.StatusBadRequest},
+		"no values":         {[]string{"CAM1"}, nil, http.StatusBadRequest},
+		"no cameras":        {nil, phone, http.StatusBadRequest},
+		"two models":        {[]string{"CAM1", "CAM3"}, phone, http.StatusBadRequest},
+		"no usable cameras": {[]string{"NOPE", "CAM4"}, phone, http.StatusNotFound},
+	} {
+		rec := call(t, r, http.MethodPost, "/v1/dashcams/control-jobs",
+			ControlJobRequest{Kind: KindSettingValues, Actor: "a", DeviceIDs: tc.devices, Values: tc.values})
+		if rec.Code != tc.code {
+			t.Errorf("%s: code %d body %s, want %d", name, rec.Code, rec.Body, tc.code)
+		}
+	}
+	raw := ControlJobRequest{Kind: KindSettings, Actor: "a", DeviceIDs: []string{"CAM1"},
+		Payload: Payload{Settings: map[string]map[string]any{"DMS": {"call_alarm": map[string]any{"holdtime": "8"}}}}}
+	if rec := call(t, r, http.MethodPost, "/v1/dashcams/control-jobs", raw); rec.Code != http.StatusForbidden {
+		t.Errorf("raw settings outside VSS_SETTINGS_WRITABLE: code %d", rec.Code)
+	}
+
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	h.vss = vss.New(vss.Config{BaseURL: down.URL, Username: "u", Password: "p"})
+	if rec := call(t, r, http.MethodPost, "/v1/dashcams/control-jobs",
+		ControlJobRequest{Kind: KindSettingValues, Actor: "a", DeviceIDs: []string{"CAM1"}, Values: phone}); rec.Code != http.StatusBadGateway {
+		t.Errorf("VSS down: code %d", rec.Code)
 	}
 }

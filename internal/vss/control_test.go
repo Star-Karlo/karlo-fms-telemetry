@@ -81,7 +81,7 @@ func TestIntercomAndListenURLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(ic)
-	if u.Scheme != "https" || u.Host != "vss-web.karlo.id:36301" || u.Path != "/vss/apiPage/dialog.html" {
+	if u.Scheme != "https" || u.Host != "vss-web.karlo.id" || u.Path != "/vss/apiPage/dialog.html" {
 		t.Fatalf("intercom URL = %s", ic)
 	}
 	if q := u.Query(); q.Get("deviceId") != "CAM1" || q.Get("serverIp") != "vss-web.karlo.id" || q.Get("token") == "" {

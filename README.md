@@ -151,7 +151,7 @@ is the rollback. Which one is only these settings.
 | Env | Default | Purpose |
 |---|---|---|
 | `VSS_BASE_URL`, `VSS_USERNAME`, `VSS_PASSWORD` | empty (endpoints answer 503) | Camera platform login this service uses for its own calls |
-| `VSS_PUBLIC_URL` | `$VSS_BASE_URL` | Root the browser loads the live and playback pages from. Set it when `VSS_BASE_URL` is a private address. Must be `https`, with a valid certificate on port 443 and on 36301, where the player opens its `wss://` video stream. |
+| `VSS_PUBLIC_URL` | `$VSS_BASE_URL` | Root the browser loads the live and playback pages from. Set it when `VSS_BASE_URL` is a private address. Must be `https`, with a valid certificate on port 443 and on 36301, where the player opens its `wss://` video stream and the intercom page its audio. |
 | `VSS_PLAYER_USERNAME`, `VSS_PLAYER_PASSWORD` | empty (main login is used) | A view-only camera platform user whose token goes into the live and playback links. The browser can read that token, and the main login's token can also cut a truck's fuel and power. Set both or neither. |
 | `VSS_ALARM_PUSH` | off | `true` adds the push WebSocket next to the 90-second evidence poller, so alarms arrive within seconds. Gtrack's server rejects the handshake. Before turning it on anywhere, check on one real event that the push `alarmID` equals the poller's `alarmGuid`; if they differ, every alarm is stored twice. |
 | `VSS_SETTINGS_WRITABLE` | empty (settings are read-only) | Comma-separated settings segments a write may change, or `*` for any. `SERVER`, `DIALUP`, `JTBASE`, `UPGRADE`, `WIFI` and `POWER` are refused even with `*`. See "Commands to the cameras" below. |
@@ -192,9 +192,9 @@ which camera before it calls; this service records the actor.
 | `GET /v1/dashcams/{id}/settings?segments=A,B&actor=` | Reads whole raw settings segments from the camera, live |
 | `PUT /v1/dashcams/{id}/settings` | Writes raw fields, returns the values before and after (Karlo debugging) |
 | `POST /v1/dashcams/{id}/text` | Shows a text on the camera's screen, or reads it aloud (`speak: true`) |
-| `GET /v1/dashcams/{id}/intercom?actor=` | Two-way voice page (`dialog.html`, https on port 36301) |
+| `GET /v1/dashcams/{id}/intercom?actor=` | Two-way voice page (`dialog.html` on port 443, so a page can show it in a frame; its audio uses 36301) |
 | `GET /v1/dashcams/{id}/listen?channel=&actor=` | Listen-only page (`RealListen.html`) |
-| `POST /v1/dashcams/control-jobs` | One command (settings, text, voice delivery, voice playback) to up to 1,000 cameras, queued |
+| `POST /v1/dashcams/control-jobs` | One command (settings, settings by Karlo key, text, voice delivery, voice playback) to up to 1,000 cameras, queued |
 | `GET /v1/dashcams/control-jobs/{jobId}` | Each camera's state in a job |
 | `GET`, `POST /v1/dashcams/voice-files`, `DELETE /v1/dashcams/voice-files/{no}` | Voice packages (`.tar` of PCM files) on VSS, played when the platform says |
 | `GET`, `POST /v1/dashcams/alert-voice-packages`, `DELETE /v1/dashcams/alert-voice-packages/{id}` | Alert voice packages (`CustomVoice.tar`) on VSS: the voices a camera speaks on its own alerts |
@@ -206,7 +206,16 @@ which camera before it calls; this service records the actor.
   `offline: true` and changes nothing. A control job waits: every 30 s the
   runner sends to each waiting camera that is online, retries a refusal up to
   3 times (offline time does not count), and marks a camera still offline when
-  the job expires (default 24 h, at most 7 days) as `expired`.
+  the job expires (default 24 h, at most 7 days) as `expired`. A camera's
+  queued settings go out one job at a time, oldest first, so a retried older
+  job never overwrites a newer value; texts and voices do not wait.
+- **Queued settings by Karlo key:** a control job with `kind: setting_values`
+  and `values` (`{"dms.phone.pre_record_s": 10}`) is checked against the catalog
+  like `PUT /settings/values`, and stored as a `settings` job with the camera's
+  own fields. A camera VSS does not know, or whose model has no catalog, is
+  `failed` with the reason and never sent to, and the others are queued; 404
+  only when no camera can be used. Cameras whose models keep the settings in
+  different fields need one job per model (400).
 - **The settings catalog** (`internal/dashcam/catalog.go`, one file per model,
   e.g. `catalog_mc30.go`) is how FMS, Kila and master data change settings.
   Each setting has a stable Karlo key (`dms.smoking.interval_s`) mapped to the
@@ -230,9 +239,12 @@ which camera before it calls; this service records the actor.
   alert and ran 4-5 s after it, matching the value 5 on every alert. Writes
   were proven on camera 2595003744 on 21 Dec 2026; a clip recorded with another
   value has not been seen yet, because no alarm has reached Karlo's VSS since
-  5 Dec. The seconds after the alert are a camera-wide storage setting whose
-  segment Howen has not named yet, so it is not offered. In SPEED and GSENSOR
-  the same field name, `holdtime`, is the wait before alerting.
+  5 Dec. Severe eye closure, fatigue and severe yawning
+  (`dms.eyes_closed_severe`, `dms.fatigue`, `dms.yawning_severe`) are read-only
+  (403 on a write) until a write is proven on a camera. The seconds after the
+  alert are a camera-wide storage setting whose segment Howen has not named
+  yet, so it is not offered. In SPEED and GSENSOR the same field name,
+  `holdtime`, is the wait before alerting.
 - **Alert voice packages** change what the camera says on its own alerts
   (phone call, smoking, ...); voice files are what the platform tells it to
   play. A package is stored on VSS as `CustomVoice.tar`, the name the MC30

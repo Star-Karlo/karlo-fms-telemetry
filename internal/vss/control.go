@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -104,13 +103,11 @@ func (c *Client) ListenURL(ctx context.Context, deviceID string, channel int) (s
 	return c.publicBase() + "/vss/apiPage/RealListen.html?" + q.Encode(), nil
 }
 
-// intercomPort is where VSS serves the intercom page and its audio socket.
-const intercomPort = "36301"
-
-// IntercomURL builds the two-way voice page for one camera (§5.3). It works
-// only over https on port 36301 of the public host, whatever port the video
-// pages use, and the browser needs a valid certificate there (the NLB on
-// vss-web.karlo.id provides it). serverIp is the same public host name.
+// IntercomURL builds the two-way voice page for one camera (§5.3). Not on port
+// 36301, where the vendor documents it: there VSS answers X-Frame-Options:
+// SAMEORIGIN, so no other site can show the page in a frame. The page still
+// opens its audio on 36301 by itself, so that port needs a valid certificate
+// too. serverIp is the public host name.
 //
 // The token is the player account's when one is configured: that VSS user
 // then needs the intercom right, or the page opens and stays silent.
@@ -123,13 +120,11 @@ func (c *Client) IntercomURL(ctx context.Context, deviceID string) (string, erro
 	if err != nil || u.Hostname() == "" {
 		return "", fmt.Errorf("vss: public URL %q has no host", c.publicBase())
 	}
-	host := u.Hostname()
 	q := url.Values{}
 	q.Set("token", tok)
 	q.Set("deviceId", deviceID)
-	q.Set("serverIp", host)
-	page := url.URL{Scheme: "https", Host: net.JoinHostPort(host, intercomPort), Path: "/vss/apiPage/dialog.html", RawQuery: q.Encode()}
-	return page.String(), nil
+	q.Set("serverIp", u.Hostname())
+	return c.publicBase() + "/vss/apiPage/dialog.html?" + q.Encode(), nil
 }
 
 // VoiceFile is one voice package stored on VSS (§3.21.4).
