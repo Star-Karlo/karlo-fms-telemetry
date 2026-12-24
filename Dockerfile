@@ -4,7 +4,7 @@
 # Every image also carries /archiver and /telmigrate, so a scheduled or one-off
 # task (the nightly archive, the Tiger -> RDS copy) runs from the ingest image
 # with a command override instead of needing its own ECR repository.
-FROM golang:1.25-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
