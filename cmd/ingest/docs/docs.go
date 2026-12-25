@@ -4571,7 +4571,7 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "state_since": {
-                    "description": "StateSince is when the device's drive state (moving / idle / parking)\nlast changed — kept by the current-state upsert, so present on live\nreads only; null on history rows and on rows written before it existed.",
+                    "description": "StateSince is when the device's drive state (moving / idle / parking)\nlast changed, or for moving and idle the first fix after a silence of\nover 10 minutes. Kept by the current-state upsert, so present on live\nreads only; null on history rows and on rows written before it existed.",
                     "type": "string"
                 },
                 "time": {

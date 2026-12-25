@@ -39,7 +39,8 @@ type Position struct {
 	Jalan      string          `json:"jalan"`
 	Metadata   json.RawMessage `json:"metadata" swaggertype:"object"` // vendor io + extras (raw payload excluded)
 	// StateSince is when the device's drive state (moving / idle / parking)
-	// last changed — kept by the current-state upsert, so present on live
+	// last changed, or for moving and idle the first fix after a silence of
+	// over 10 minutes. Kept by the current-state upsert, so present on live
 	// reads only; null on history rows and on rows written before it existed.
 	StateSince *time.Time `json:"state_since,omitempty"`
 }

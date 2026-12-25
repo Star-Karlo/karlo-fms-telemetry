@@ -67,7 +67,9 @@ ON CONFLICT (imei) DO UPDATE SET
   -- history. The writer stamps every reading with its own fix time; here the
   -- previous stamp survives while the class is unchanged. The class rule is
   -- fms-backend's (liveview.movingSpeed = 3 km/h, then ignition); "offline"
-  -- is a function of the fix's age, which the reader derives.
+  -- is a function of the fix's age, which the reader derives. After a silence
+  -- over $16 seconds a moving or idle stamp starts again: the truck may have
+  -- stopped inside it. Parking is kept: a parked tracker is quiet for longer.
   metadata = excluded.metadata || COALESCE(
     (SELECT jsonb_object_agg(k, v) FROM jsonb_each(latest.metadata) AS e(k, v)
       WHERE k IN ('Fuel Level', 'Fuel Level (CAN)', '_fuel_at') AND NOT (excluded.metadata ? k)),
@@ -76,6 +78,8 @@ ON CONFLICT (imei) DO UPDATE SET
          WHEN latest.metadata ? '_state_since'
           AND (CASE WHEN latest.speed > 3 THEN 'moving' WHEN latest.ignition THEN 'idle' ELSE 'parking' END)
             = (CASE WHEN excluded.speed > 3 THEN 'moving' WHEN excluded.ignition THEN 'idle' ELSE 'parking' END)
+          AND (excluded.time - latest.time <= make_interval(secs => $16)
+            OR (excluded.speed <= 3 AND excluded.ignition IS NOT TRUE))
          THEN jsonb_build_object('_state_since', latest.metadata->'_state_since')
          ELSE '{}'::jsonb
        END
@@ -171,7 +175,7 @@ func (w *Writer) WriteBatch(ctx context.Context, rows []Row) error {
 			batch.Queue(insertSQL, args...) // historical (append)
 			queued++
 		}
-		latestArgs := append(append([]any{}, args[:14]...), string(latestMeta))
+		latestArgs := append(append([]any{}, args[:14]...), string(latestMeta), engineGapMax.Seconds())
 		batch.Queue(upsertLatestSQL, latestArgs...) // current state (conditional upsert)
 		queued++
 	}
