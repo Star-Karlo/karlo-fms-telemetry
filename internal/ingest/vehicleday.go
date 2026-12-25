@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,9 +35,21 @@ const movingKph = 3.0
 // is simply not counted — "we don't know" beats a confident fabrication.
 const maxGapSec = 900
 
-// maxJumpM discards the distance of a single implausible hop. GPS occasionally
-// teleports; without this one bad fix adds hundreds of km to a truck's day.
-const maxJumpM = 3000
+// maxPlausibleKmh discards a GPS point no truck could have reached from the last
+// good one. GPS occasionally teleports; without this one bad fix adds hundreds
+// of km to a truck's day. Same limit as FilterTeleports in karlo-fms-backend, so
+// a day and a period there agree. It is a speed, not a length: a tracker that
+// sends every 5 minutes moves 5 km per step at 60 km/h.
+const maxPlausibleKmh = 220.0
+
+// The first step of a day starts at the last good point before midnight, so the
+// step over midnight counts once, in the day it ends. priorPoints is how many
+// earlier points are read to tell a good one from a jump. priorDays stays under
+// the 8 days the hot store keeps, so a second run finds the same point.
+const (
+	priorPoints = 50
+	priorDays   = 6
+)
 
 // VehicleDay is one device's day.
 type VehicleDay struct {
@@ -72,7 +85,7 @@ steps AS (
   SELECT
     imei,
     time,
-    speed,
+    geom,
     CASE WHEN speed > $3 THEN 'moving'
          WHEN ignition   THEN 'idle'
          ELSE 'parking' END AS state,
@@ -89,11 +102,37 @@ steps AS (
       WHEN EXTRACT(epoch FROM lead(time) OVER w - time) > $4 THEN $4
       ELSE EXTRACT(epoch FROM lead(time) OVER w - time)
     END AS dt,
-    ST_Distance(geom, lag(geom) OVER w) AS d_m
+    speed
   FROM telemetry, bounds
   WHERE time >= bounds.lo AND time < bounds.hi
   WINDOW w AS (PARTITION BY imei ORDER BY time)
-)
+),
+track AS (
+  SELECT imei, time, geom FROM steps WHERE geom IS NOT NULL
+  UNION ALL
+  SELECT d.imei, p.time, p.geom
+  FROM (SELECT DISTINCT imei FROM steps) d, bounds, LATERAL (
+    SELECT time, geom FROM telemetry t
+    WHERE t.imei = d.imei AND t.time < bounds.lo
+      AND t.time >= bounds.lo - make_interval(days => $7) AND t.geom IS NOT NULL
+    ORDER BY t.time DESC LIMIT $8
+  ) p
+),
+hops AS (
+  SELECT imei, time,
+    ST_Distance(geom, lag(geom) OVER w, false) AS d_m,
+    EXTRACT(epoch FROM time - lag(time) OVER w) AS s
+  FROM track
+  WINDOW w AS (PARTITION BY imei ORDER BY time)
+),
+dist AS (
+  SELECT imei,
+    sum(d_m) FILTER (WHERE time >= bounds.lo) / 1000.0 AS km,
+    bool_or(d_m > $5 / 3.6 * s) AS jumps
+  FROM hops, bounds
+  GROUP BY imei
+),
+saved AS (
 INSERT INTO vehicle_day AS vd
   (imei, day, moving_s, idle_s, parking_s, distance_km, max_speed, samples, first_seen, last_seen, final, updated_at)
 SELECT
@@ -102,7 +141,7 @@ SELECT
   COALESCE(sum(dt) FILTER (WHERE state = 'moving'  AND dt >= 0), 0)::bigint,
   COALESCE(sum(dt) FILTER (WHERE state = 'idle'    AND dt >= 0), 0)::bigint,
   COALESCE(sum(dt) FILTER (WHERE state = 'parking' AND dt >= 0), 0)::bigint,
-  COALESCE(sum(d_m) FILTER (WHERE d_m < $5), 0) / 1000.0,
+  COALESCE((SELECT km FROM dist WHERE dist.imei = steps.imei), 0),
   max(speed),
   count(*)::bigint,
   min(time),
@@ -121,7 +160,51 @@ ON CONFLICT (imei, day) DO UPDATE SET
   first_seen  = EXCLUDED.first_seen,
   last_seen   = EXCLUDED.last_seen,
   final       = EXCLUDED.final,
-  updated_at  = now()`
+  updated_at  = now()
+RETURNING imei
+)
+SELECT saved.imei, COALESCE(dist.jumps, false) FROM saved LEFT JOIN dist USING (imei)`
+
+// trackSQL reads the points rollupSQL measured for one device, oldest first.
+const trackSQL = `
+WITH bounds AS (
+  SELECT ($1::date::timestamp AT TIME ZONE $2) AS lo,
+         (($1::date + 1)::timestamp AT TIME ZONE $2) AS hi
+)
+SELECT time, ST_Y(geom::geometry), ST_X(geom::geometry), time >= bounds.lo
+FROM bounds, LATERAL (
+  (SELECT time, geom FROM telemetry
+   WHERE imei = $3 AND time >= bounds.lo AND time < bounds.hi AND geom IS NOT NULL)
+  UNION ALL
+  (SELECT time, geom FROM telemetry
+   WHERE imei = $3 AND time < bounds.lo
+     AND time >= bounds.lo - make_interval(days => $4) AND geom IS NOT NULL
+   ORDER BY time DESC LIMIT $5)
+) t
+ORDER BY time`
+
+type trackPoint struct {
+	Time     time.Time
+	Lat, Lon float64
+	InDay    bool // false for a point before midnight
+}
+
+// trackKm is the distance driven in the day, without the points no truck could
+// have reached from the last good one.
+func trackKm(pts []trackPoint) float64 {
+	var m float64
+	for i, last := 1, 0; i < len(pts); i++ {
+		d := haversineMeters(pts[last].Lat, pts[last].Lon, pts[i].Lat, pts[i].Lon)
+		if d > maxPlausibleKmh/3.6*pts[i].Time.Sub(pts[last].Time).Seconds() {
+			continue
+		}
+		last = i
+		if pts[i].InDay {
+			m += d
+		}
+	}
+	return m / 1000
+}
 
 // rollupDay recomputes one local day. Safe to re-run: the upsert REPLACES a
 // day's row rather than adding to it, which is what makes recomputing today
@@ -132,11 +215,46 @@ func (s *VehicleDayService) rollupDay(ctx context.Context, day time.Time, final 
 
 	d := day.Format("2006-01-02")
 	start := time.Now()
-	tag, err := s.pool.Exec(ctx, rollupSQL, d, fleetTZ, movingKph, maxGapSec, maxJumpM, final)
+	var devices int
+	var jumped []string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, rollupSQL, d, fleetTZ, movingKph, maxGapSec, maxPlausibleKmh, final, priorDays, priorPoints)
+		if err != nil {
+			return err
+		}
+		var imei string
+		var jumps bool
+		if _, err := pgx.ForEachRow(rows, []any{&imei, &jumps}, func() error {
+			devices++
+			if jumps {
+				jumped = append(jumped, imei)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		// Which point follows a jump depends on every point before it, which a
+		// window function cannot see, so only these devices are walked here.
+		for _, imei := range jumped {
+			rows, err := tx.Query(ctx, trackSQL, d, fleetTZ, imei, priorDays, priorPoints)
+			if err != nil {
+				return err
+			}
+			pts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[trackPoint])
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE vehicle_day SET distance_km = $3 WHERE imei = $1 AND day = $2::date`,
+				imei, d, trackKm(pts)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("rollup %s: %w", d, err)
 	}
-	log.Printf("vehicle_day: %s -> %d devices in %s (final=%v)", d, tag.RowsAffected(), time.Since(start).Round(time.Second), final)
+	log.Printf("vehicle_day: %s -> %d devices, %d with GPS jumps, in %s (final=%v)", d, devices, len(jumped), time.Since(start).Round(time.Second), final)
 	return nil
 }
 
