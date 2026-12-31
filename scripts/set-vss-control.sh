@@ -35,7 +35,8 @@ if aws ssm get-parameter --region "$REGION" --name "$PARAM" --query Parameter.Na
 elif [ -n "${DRY_RUN:-}" ]; then
   echo "callback secret: $PARAM missing (would be created)"
 else
-  python3 -I -c 'import secrets; print(secrets.token_hex(24))' |
+  # 22 characters: VSS refuses voice packages when the whole URL is too long.
+  python3 -I -c 'import secrets; print(secrets.token_hex(11))' |
     xargs -I{} aws ssm put-parameter --region "$REGION" --name "$PARAM" --type SecureString \
       --value {} --description "Path secret of the URL VSS posts voice delivery reports to" \
       --query Version --output text >/dev/null

@@ -10,7 +10,7 @@ package dashcam
 //     voice playback. Each camera gets the command when it is online; a
 //     failure is retried up to maxAttempts times; a camera still offline when
 //     the job expires is marked expired. Voice delivery finishes when VSS
-//     posts its delivery report to /v1/dashcams/voice-report/{secret}.
+//     posts its delivery report to /v1/vr/{secret}.
 //
 // Every command that reaches a camera, and every link minted, is written to
 // dashcam_commands with the caller's `actor`. Writes refuse to run without the
@@ -154,12 +154,16 @@ func (c *Control) writable(segment string) bool {
 	return c.any || c.seg[segment]
 }
 
+// voiceReportPath is short on purpose: VSS refuses the whole voice package when
+// the report URL is too long for its database.
+const voiceReportPath = "/v1/vr/"
+
 // callbackURL is where VSS posts voice delivery reports, or "" when not set up.
 func (c *Control) callbackURL() string {
 	if c.cfg.CallbackBase == "" || c.cfg.CallbackSecret == "" {
 		return ""
 	}
-	return strings.TrimRight(c.cfg.CallbackBase, "/") + "/v1/dashcams/voice-report/" + c.cfg.CallbackSecret
+	return strings.TrimRight(c.cfg.CallbackBase, "/") + voiceReportPath + c.cfg.CallbackSecret
 }
 
 // validSecret compares a presented callback secret in constant time.

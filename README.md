@@ -300,7 +300,8 @@ which camera before it calls; this service records the actor.
   VSS, and undoing that takes a truck visit. Change them in VSS web.
 - **Not offered:** restart, factory reset, fuel cut and power cut.
 - **Voice:** upload a package, deliver it with a `voice_issue` job (done when VSS
-  posts its delivery report to `/v1/dashcams/voice-report/{VSS_CALLBACK_SECRET}`),
+  posts its delivery report to `/v1/vr/{VSS_CALLBACK_SECRET}`; VSS refuses
+  the upload when that URL is too long, so keep it within 64 characters),
   then play a file from it with a `voice_play` job. Live speech to many cameras
   at once exists only in the VSS web screen.
 - **Intercom and listen links** carry a VSS token, like the live links: open them
