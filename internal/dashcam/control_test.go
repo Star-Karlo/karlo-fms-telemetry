@@ -164,11 +164,30 @@ func TestIntercomAndListenLinks(t *testing.T) {
 func TestVoiceReportNeedsTheSecret(t *testing.T) {
 	_, _, r := controlHandler(t)
 	// No secret configured: the route answers 404 to everyone.
-	req := httptest.NewRequest(http.MethodPost, "/v1/dashcams/voice-report/guess", strings.NewReader(`{"sessionID":"s"}`))
+	req := httptest.NewRequest(http.MethodPost, voiceReportPath+"guess", strings.NewReader(`{"sessionID":"s"}`))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("code %d", rec.Code)
+	}
+}
+
+func TestVoiceReportURL(t *testing.T) {
+	const base = "https://fms-tracking.karlo.id"
+	client := vss.New(vss.Config{})
+	// As long as the secret scripts/set-vss-control.sh creates.
+	ctl := NewControl(client, nil, ControlConfig{CallbackBase: base, CallbackSecret: strings.Repeat("a", 22)})
+	url := ctl.callbackURL()
+	if len(url) > 64 {
+		t.Fatalf("%d characters; VSS refuses a voice package with a long report URL", len(url))
+	}
+	r := chi.NewRouter()
+	NewHandler(client, func(*http.Request) bool { return true }, "b", nil, nil).
+		WithControl(ctl, func(*http.Request) (string, bool) { return "test", true }).Routes(r)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, strings.TrimPrefix(url, base), strings.NewReader(`{"sessionID":"s"}`)))
+	if rec.Code != http.StatusServiceUnavailable { // past the secret, stopped by the missing database
+		t.Fatalf("code %d body %s", rec.Code, rec.Body)
 	}
 }
 

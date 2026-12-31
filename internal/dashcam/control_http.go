@@ -45,7 +45,7 @@ func (h *Handler) controlRoutes(r chi.Router) {
 	r.Post("/v1/dashcams/voice-files", g(h.uploadVoiceFile))
 	r.Delete("/v1/dashcams/voice-files/{packageNo}", g(h.deleteVoiceFile))
 	// VSS calls this one; the secret in the path is its credential.
-	r.Post("/v1/dashcams/voice-report/{secret}", h.voiceReport)
+	r.Post(voiceReportPath+"{secret}", h.voiceReport)
 }
 
 func (h *Handler) controlGated(next http.HandlerFunc) http.HandlerFunc {
