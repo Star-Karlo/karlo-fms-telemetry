@@ -68,7 +68,7 @@ func walk(t *testing.T, c *ColdReader, from, upper time.Time, limit int) []int64
 	var got []int64
 	lower, strict := from, false
 	for range 100 {
-		ps, err := c.History(context.Background(), "354002392595920", lower, upper, strict, true, limit+1)
+		ps, err := c.History(context.Background(), "354002392595920", lower, upper, strict, true, limit+1, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,17 +141,86 @@ func TestColdPagingSameMillisecondAtCursor(t *testing.T) {
 func TestColdPagingRestartIsANewQuery(t *testing.T) {
 	c, f := newFakeCold([]int64{1, 2, 3, 4, 5, 6}, 2)
 	ctx := context.Background()
-	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(0), time.UnixMilli(10), false, true, 3); err != nil {
+	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(0), time.UnixMilli(10), false, true, 3, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(0), time.UnixMilli(10), false, true, 3); err != nil {
+	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(0), time.UnixMilli(10), false, true, 3, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(2), time.UnixMilli(11), true, true, 3); err != nil {
+	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(2), time.UnixMilli(11), true, true, 3, true); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.queries) != 3 {
 		t.Fatalf("started %d queries, want 3", len(f.queries))
+	}
+}
+
+// metadata is most of what a cold query pays to scan, so it is read only when
+// the caller's ?fields= asks for it (or gives no ?fields= at all).
+func TestColdReadsMetadataOnlyWhenAsked(t *testing.T) {
+	from, to := time.UnixMilli(0), time.UnixMilli(2_000_000)
+	for _, tc := range []struct {
+		name, fields string
+		maxPoints    int
+		want         bool
+	}{
+		{"raw without", "lat,lon,speed", 0, false},
+		{"raw with", "lat,metadata", 0, true},
+		{"downsampled without", "lat,lon", 100, false},
+		{"downsampled with", "lat,metadata", 100, true},
+		{"no fields means all", "", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, f := newFakeCold([]int64{1000, 2000, 3000}, 10)
+			proj, err := parseProjection(tc.fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := NewReader(nil, c, 7).HistoryProjected(context.Background(), "354002392595920", from, to, time.Time{}, 100, proj, tc.maxPoints)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f.queries) != 1 {
+				t.Fatalf("started %d queries, want 1", len(f.queries))
+			}
+			if got := strings.Contains(f.queries[0], "metadata"); got != tc.want {
+				t.Errorf("query reads metadata = %t, want %t:\n%s", got, tc.want, f.queries[0])
+			}
+			pts := page.Points.([]map[string]any)
+			if len(pts) != 3 {
+				t.Fatalf("got %d points, want 3", len(pts))
+			}
+			if _, got := pts[0]["metadata"]; got != tc.want {
+				t.Errorf("point carries metadata = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+// The unprojected read returns whole Positions, so it keeps metadata.
+func TestColdUnprojectedHistoryReadsMetadata(t *testing.T) {
+	c, f := newFakeCold([]int64{1000, 2000}, 10)
+	if _, err := NewReader(nil, c, 7).History(context.Background(), "354002392595920", time.UnixMilli(0), time.UnixMilli(5000), time.Time{}, 100); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.queries[0], "metadata") {
+		t.Errorf("the full read dropped metadata:\n%s", f.queries[0])
+	}
+}
+
+// A walk that needs metadata must not continue a result read without it: the
+// rows would come back with metadata silently empty.
+func TestColdCursorIsNotSharedAcrossColumns(t *testing.T) {
+	c, f := newFakeCold([]int64{1, 2, 3, 4, 5, 6}, 10)
+	ctx := context.Background()
+	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(0), time.UnixMilli(10), false, true, 3, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.History(ctx, "354002392595920", time.UnixMilli(2), time.UnixMilli(10), true, true, 3, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.queries) != 2 || !strings.Contains(f.queries[1], "metadata") {
+		t.Fatalf("the metadata walk continued a result without it; queries: %q", f.queries)
 	}
 }
 

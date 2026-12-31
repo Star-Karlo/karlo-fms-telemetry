@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -97,6 +98,8 @@ var fieldOrder = []string{
 // projection is the validated set of output fields (excluding the always-present
 // imei/time), kept in fieldOrder order.
 type projection struct{ fields []string }
+
+func (p projection) has(field string) bool { return slices.Contains(p.fields, field) }
 
 // parseProjection turns a comma-separated ?fields= value into a projection.
 // Empty ⇒ all fields. Unknown field ⇒ error (400 upstream).
@@ -295,7 +298,7 @@ func (rd *Reader) History(ctx context.Context, imei string, from, to, cursor tim
 		if !to.Before(boundary) { // capped at the boundary (exclusive; hot owns it)
 			upper, upperExcl = boundary, true
 		}
-		cps, err := rd.cold.History(ctx, imei, lower, upper, strict, upperExcl, need)
+		cps, err := rd.cold.History(ctx, imei, lower, upper, strict, upperExcl, need, true)
 		if err != nil {
 			return HistoryPage{}, err
 		}
@@ -382,7 +385,7 @@ func (rd *Reader) HistoryProjected(ctx context.Context, imei string, from, to, c
 			if !to.Before(boundary) {
 				upper, upperExcl = boundary, true
 			}
-			cps, err := rd.cold.History(ctx, imei, lower, upper, strict, upperExcl, maxHistoryLimit)
+			cps, err := rd.cold.History(ctx, imei, lower, upper, strict, upperExcl, maxHistoryLimit, proj.has("metadata"))
 			if err != nil {
 				return HistoryPage{}, err
 			}
@@ -414,7 +417,7 @@ func (rd *Reader) HistoryProjected(ctx context.Context, imei string, from, to, c
 		if !to.Before(boundary) {
 			upper, upperExcl = boundary, true
 		}
-		cps, err := rd.cold.History(ctx, imei, lower, upper, strict, upperExcl, need)
+		cps, err := rd.cold.History(ctx, imei, lower, upper, strict, upperExcl, need, proj.has("metadata"))
 		if err != nil {
 			return HistoryPage{}, err
 		}
