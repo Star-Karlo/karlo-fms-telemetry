@@ -63,6 +63,14 @@ tank). So ingest stores `"Fuel Level (CAN)": null` in `metadata` when:
 
 The rule is in `internal/ingest/canfuel.go`.
 
+### Archived history and `metadata`
+
+History older than `RETENTION_DAYS` is read from Parquet in S3 through Athena,
+which bills by bytes scanned. `metadata` is 89% of a day's file, so it is read
+only when `?fields=` names it, or when `?fields=` is absent. Leave it out unless
+you use it: one truck-day scans about 0.25 GB without it and 2.3 GB with it
+(measured 31 December 2026).
+
 ### History indexes (`idx_tel_imei_cover`, `idx_tel_imei_history`)
 
 `telemetry` is partitioned by UTC day, and one truck's rows are spread over

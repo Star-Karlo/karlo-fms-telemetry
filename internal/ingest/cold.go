@@ -51,6 +51,10 @@ const (
 // same ~13 GB scan as the whole week. The first page runs the query for the
 // entire window; later pages are read from that query's stored result, which
 // costs nothing further.
+//
+// Parquet is read by column, so the SELECT list decides the bill too: metadata
+// is 89% of a day's file (measured December 2026). It is selected only for a
+// caller that asked for it.
 type ColdReader struct {
 	client   athenaAPI
 	database string
@@ -194,10 +198,12 @@ func (c *ColdReader) keep(key string, cur *coldCursor) {
 
 // rows returns up to limit result rows for id in the window, ascending. cols
 // is the SELECT list; its first column must be time_ms. A call that continues
-// the previous page of the same window reads on from that query's result
-// instead of starting a new one (see ColdReader).
+// the previous page of the same window and columns reads on from that query's
+// result instead of starting a new one (see ColdReader).
 func (c *ColdReader) rows(ctx context.Context, cols, id string, lower, upper time.Time, lowerStrict, upperExclusive bool, limit int) ([]atypes.Row, error) {
-	key := fmt.Sprintf("%s|%d|%t", id, upper.UnixMilli(), upperExclusive)
+	// cols is part of the key: a result read without metadata must never
+	// continue a walk that needs it.
+	key := fmt.Sprintf("%s|%d|%t|%s", id, upper.UnixMilli(), upperExclusive, cols)
 	cur := c.take(key, lower, lowerStrict)
 	if cur == nil {
 		loOp, hiOp, loDate, hiDate := timeBounds(lower, upper, lowerStrict, upperExclusive)
@@ -263,9 +269,15 @@ ORDER BY time_ms`,
 // History returns cold points for imei in the time window, ascending, up to
 // limit rows. lowerStrict makes the lower bound exclusive (cursor paging);
 // upperExclusive makes the upper bound exclusive (used at the hot/cold boundary).
-func (c *ColdReader) History(ctx context.Context, imei string, lower, upper time.Time, lowerStrict, upperExclusive bool, limit int) ([]Position, error) {
-	rows, err := c.rows(ctx, `time_ms, received_ms, lat, lon, speed, bearing, ignition,
-       kecamatan, kelurahan, kabupaten, kota, provinsi, jalan, metadata`,
+// withMetadata false leaves metadata out of the scan, and the returned
+// positions carry an empty one.
+func (c *ColdReader) History(ctx context.Context, imei string, lower, upper time.Time, lowerStrict, upperExclusive bool, limit int, withMetadata bool) ([]Position, error) {
+	cols := `time_ms, received_ms, lat, lon, speed, bearing, ignition,
+       kecamatan, kelurahan, kabupaten, kota, provinsi, jalan`
+	if withMetadata {
+		cols += `, metadata` // last, where coldRow expects it
+	}
+	rows, err := c.rows(ctx, cols,
 		imei, lower, upper, lowerStrict, upperExclusive, limit)
 	if err != nil {
 		return nil, err
@@ -330,7 +342,7 @@ func mobileColdRow(driver string, d []atypes.Datum) MobilePosition {
 }
 
 // coldRow maps an Athena result row (all strings) to a Position. Column order
-// matches the SELECT above.
+// matches the SELECT in History; metadata is last and may be absent.
 func coldRow(imei string, d []atypes.Datum) Position {
 	get := func(i int) *string {
 		if i < len(d) {
