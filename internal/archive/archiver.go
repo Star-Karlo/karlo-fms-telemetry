@@ -3,9 +3,11 @@
 package archive
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -83,17 +85,36 @@ ORDER BY time`
 	return path, len(rows), nil
 }
 
+// rowsPerGroup is how many rows one Parquet row group holds. A reader skips a
+// whole group when its IMEI range cannot match, so this sets the least one
+// truck's lookup reads. A truck logs about 850 rows a day; much smaller groups
+// would compress worse and grow the footer every query reads first.
+const rowsPerGroup = 20_000
+
 // WriteParquet writes rows to a Parquet file at path (creating it). An empty
-// slice still writes a valid, header-only file. Reused by the archiver and the
-// legacy migrator.
+// slice still writes a valid, header-only file. Reused by the archiver, the
+// rewrite and the legacy migrator.
+//
+// The layout is what keeps Athena cheap, since it bills by bytes scanned:
+// rows are sorted by truck and then time, split into small row groups, and
+// compressed. One truck's day then sits in one or two groups and the rest are
+// skipped. Before this a day was one uncompressed group in time order,
+// so every lookup read the whole fleet. rows is sorted in place.
 func WriteParquet(rows []Row, path string) error {
+	slices.SortStableFunc(rows, func(a, b Row) int {
+		return cmp.Or(cmp.Compare(a.IMEI, b.IMEI), cmp.Compare(a.TimeMs, b.TimeMs))
+	})
+
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 
-	w := parquet.NewGenericWriter[Row](f)
+	w := parquet.NewGenericWriter[Row](f,
+		parquet.Compression(&parquet.Zstd),
+		parquet.MaxRowsPerRowGroup(rowsPerGroup),
+	)
 	if len(rows) > 0 {
 		if _, err := w.Write(rows); err != nil {
 			return err

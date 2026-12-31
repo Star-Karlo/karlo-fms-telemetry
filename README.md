@@ -90,6 +90,20 @@ running when the command stopped carries on inside Postgres, and the next run
 waits for it first. It exits non-zero unless the index is valid on every
 partition.
 
+### Archive layout
+
+The nightly archiver writes each GPS day to
+`s3://$S3_BUCKET/$ARCHIVE_PREFIX/date=YYYY-MM-DD/part.parquet` (`ARCHIVE_PREFIX`
+defaults to `telemetry`). Rows are sorted by IMEI, then time, in row groups of
+20,000, compressed with zstd. Athena bills by bytes scanned and skips the groups
+that cannot hold the truck asked for: one truck-day scans about 1 MB instead of
+2.2 GB (measured 31 December 2026).
+
+`archiver rewrite -from … -to … -dst …` re-lays days already in S3. It writes to
+a different folder, checks that each new file holds exactly the same rows before
+uploading it, and never changes the source: the bucket has no versioning. Run it
+in ap-southeast-1, beside the bucket.
+
 ## Quickstart
 
 ```bash
