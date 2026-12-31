@@ -6,6 +6,9 @@
 //	ARCHIVE_DIR    output root (default ./archive)
 //	RETENTION_DAYS window before a day is archived (default 30)
 //	ARCHIVE_DATE   optional YYYY-MM-DD override (backfill / testing)
+//	ARCHIVE_PREFIX S3 folder for GPS days (default telemetry)
+//
+// "archiver rewrite" re-lays days already in S3; see rewrite.go.
 package main
 
 import (
@@ -24,6 +27,12 @@ import (
 
 func main() {
 	ctx := context.Background()
+	if len(os.Args) > 1 && os.Args[1] == "rewrite" {
+		if err := rewrite(ctx, os.Args[2:]); err != nil {
+			log.Fatalf("rewrite: %v", err)
+		}
+		return
+	}
 
 	dbURL := env("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/fms")
 	baseDir := env("ARCHIVE_DIR", "./archive")
@@ -61,7 +70,7 @@ func main() {
 		log.Printf("S3_BUCKET not set — skipping upload (local file only)")
 		return
 	}
-	key := fmt.Sprintf("telemetry/date=%s/part.parquet", day.Format("2006-01-02"))
+	key := fmt.Sprintf("%s/date=%s/part.parquet", env("ARCHIVE_PREFIX", "telemetry"), day.Format("2006-01-02"))
 	if err := archive.UploadFile(ctx, bucket, key, path, types.StorageClassIntelligentTiering); err != nil {
 		log.Fatalf("s3 upload: %v", err)
 	}
